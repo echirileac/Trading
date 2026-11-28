@@ -506,8 +506,9 @@
   body.eg-plan-open .eg-top, body.eg-dialog-open .eg-top { opacity: 0; pointer-events: none; }
   @media (min-width: 1024px) { body.eg-plan-open .eg-top { right: calc(var(--plan-w) + 24px); opacity: 1; pointer-events: auto; } }
   @media (max-width: 760px) {
-    .eg-top { right: 16px; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 74px); width: 46px; height: 46px; border-radius: 50%; }
-    body.eg-nav-hide .eg-top { bottom: max(16px, env(safe-area-inset-bottom)); }
+    .eg-top { right: 16px; width: 46px; height: 46px; border-radius: 50%; }
+    .eg-top { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px); }
+    body.eg-nav-compact .eg-top { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 64px); }
   }
   @media (prefers-reduced-motion: reduce) { .eg-top, .eg-top[data-off] { transition: opacity .2s ease; transform: none; } }
 
@@ -676,15 +677,26 @@
   @media (max-width: 760px) {
     .wrap { padding-bottom: 104px; gap: 14px; }
     .eg-bar { position: static; border-radius: 0; padding: 8px 10px; gap: 8px; backdrop-filter: none; background: var(--panel); } /* a backdrop filter would trap the fixed bottom bar */
-    .eg-nav { position: fixed; z-index: 35; left: 12px; right: 12px; bottom: max(12px, env(safe-area-inset-bottom)); padding: 6px; border-radius: 0; background: var(--panel); border: 1px solid var(--line); box-shadow: var(--bar-shadow); /* small, tight shadow like the iOS tab bar */
-      /* the slide runs on the GPU as a plain transform (no blur, scale or fade), so it stays smooth while iOS scrolls;
-         the script only says hide or show (iOS delivers scroll events late, so moving the bar from script lagged) */
-      transform: translate3d(0, 0, 0); will-change: transform; backface-visibility: hidden;
-      transition: transform .34s cubic-bezier(.32, .72, 0, 1); }
-    body.eg-nav-hide .eg-nav:not(:focus-within) { transform: translate3d(0, calc(100% + 32px), 0); pointer-events: none; transition-duration: .28s; }
-    .eg-nav button { flex: 1 1 0; flex-direction: column; gap: 2px; min-height: 52px; padding: 4px 0; font-size: 12px; border-radius: 0; }
-    .eg-nav button svg { display: block; }
+    /* the tab bar: a floating frosted capsule, always on screen. Scrolling down shrinks it to a short icon-only capsule;
+       scrolling up (or reaching the top or the end) grows it back with labels. The script only toggles eg-nav-compact. */
+    .eg-nav { position: fixed; z-index: 35; left: 0; right: 0; margin: 0 auto; bottom: max(12px, env(safe-area-inset-bottom));
+      width: min(calc(100% - 24px), 440px); padding: 5px; gap: 0;
+      background: color-mix(in srgb, var(--panel) 74%, transparent);
+      -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%);
+      border: 1px solid color-mix(in srgb, var(--line) 80%, transparent);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,.06), var(--float);
+      transition: width .42s cubic-bezier(.32, .72, 0, 1); }
+    .eg-nav button { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 3px; min-height: 54px; padding: 0; font-size: 11px; font-weight: 600; letter-spacing: .01em; border-radius: 0;
+      transition: min-height .36s cubic-bezier(.32, .72, 0, 1), gap .3s ease, color .2s ease; }
+    .eg-nav button svg { display: block; width: 22px; height: 22px; flex: none; }
+    .eg-nav .eg-lbl { display: block; line-height: 13px; max-height: 13px; overflow: hidden; white-space: nowrap; transition: max-height .3s cubic-bezier(.32, .72, 0, 1), opacity .2s ease; }
+    body.eg-nav-compact .eg-nav:not(:focus-within) { width: min(calc(100% - 24px), 236px); }
+    body.eg-nav-compact .eg-nav:not(:focus-within) button { min-height: 40px; gap: 0; }
+    body.eg-nav-compact .eg-nav:not(:focus-within) .eg-lbl { max-height: 0; opacity: 0; }
     .eg-nav button[aria-current="page"] { background: var(--accent-soft); color: var(--accent-text); }
+    /* a soft fade under the bar so page text does not show through the gap below it */
+    .eg-nav-fade { position: fixed; z-index: 33; left: 0; right: 0; bottom: 0; height: calc(max(12px, env(safe-area-inset-bottom)) + 40px); pointer-events: none;
+      background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 0%, transparent), var(--bg) 85%); }
     .theme-btn span, #tg-lbl { display: none; }
     .eg-pulse span { display: none; }
     .card { padding: 18px; border-radius: 0; }
@@ -700,10 +712,6 @@
     .eg-tour { bottom: 96px; right: 16px; }
   }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
-  @media (prefers-reduced-motion: reduce) and (max-width: 760px) { /* no movement: the bar fades out and in where it is */
-    .eg-nav { transition: opacity .2s ease !important; }
-    body.eg-nav-hide .eg-nav:not(:focus-within) { transform: none; opacity: 0; pointer-events: none; }
-  }
   .more-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; }
   .more-row .note { margin: 0; }
   .more-row[hidden], .more-row .note[hidden] { display: none; }
@@ -828,8 +836,10 @@
   .eg-nav-pill.instant { transition: none; }
   .eg-nav button { z-index: 1; }
   .eg-nav.has-pill button[aria-current="page"] { background: transparent; }
-  @media (max-width: 760px) { .eg-nav-pill { background: var(--accent-soft); border-radius: 999px; } }
-  @media (min-width: 761px) { .eg-nav-pill { border-radius: 4px; } }
+  /* phones: the pill follows the bar's size by itself (a quarter of the inside width, moved by the tab's index),
+     so it stays on its tab while the bar grows and shrinks */
+  @media (max-width: 760px) { .eg-nav-pill { background: var(--accent-soft); border-radius: 999px; left: 5px; top: 5px; bottom: 5px; width: calc((100% - 10px) / 4); translate: calc(var(--eg-i, 0) * 100%) 0; } }
+  @media (min-width: 761px) { .eg-nav-pill { border-radius: 4px; } .eg-nav-fade { display: none; } }
   .eg-nav button.eg-bounce svg { animation: eg-bounce .5s var(--ease-spring); }
   @keyframes eg-bounce { 30% { scale: .78; } 65% { scale: 1.14; } }
 
@@ -1131,11 +1141,12 @@
   <header class="eg-bar">
     <button type="button" class="eg-brand" id="eg-brand" title="Refresh" aria-label="Edison Growth: refresh the page"><svg viewBox="0 0 28 28" aria-hidden="true"><rect width="28" height="28" fill="#7D54CB"/><path d="M8.5 19 13 13l3 3 4.5-7" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Edison Growth</span></button>
     <nav class="eg-nav" aria-label="Main">
-      <button type="button" data-go="markets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg>Markets</button>
-      <button type="button" data-go="market"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19 9 12l4 4 7-9"/></svg>Market</button>
-      <button type="button" data-go="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg>Alerts</button>
-      <button type="button" data-go="record"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>Track record</button>
+      <button type="button" data-go="markets"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg><span class="eg-lbl">Markets</span></button>
+      <button type="button" data-go="market"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19 9 12l4 4 7-9"/></svg><span class="eg-lbl">Market</span></button>
+      <button type="button" data-go="alerts"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></svg><span class="eg-lbl">Alerts</span></button>
+      <button type="button" data-go="record"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg><span class="eg-lbl">Track record</span></button>
     </nav>
+    <div class="eg-nav-fade" aria-hidden="true"></div>
     <div class="eg-sp"></div>
     <span class="eg-pulse" id="eg-pulse" title="How fresh the data is"><i></i><span id="eg-pulse-t">Loading…</span></span>
     <a class="btn tg-btn" id="tg" href="#" target="_blank" rel="noopener" role="switch" aria-checked="false" hidden><span class="sw" aria-hidden="true"></span><span id="tg-lbl">Telegram</span></a>
@@ -1532,7 +1543,7 @@
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
 <script src="app.js?v=12"></script>
-<script src="edison.js?v=30"></script>
+<script src="edison.js?v=31"></script>
 <script src="pwa.js?v=1"></script>
 </body>
 </html>

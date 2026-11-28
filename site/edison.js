@@ -20,6 +20,7 @@
   const nameOf = (m) => (!m ? '' : m.id === 'NATGAS' ? 'NATGAS' : m.name || m.id);
   const dirOf = (x) => (x > 0.15 ? 1 : x < -0.15 ? -1 : 0);
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const narrowNav = window.matchMedia('(max-width: 760px)'); // phones: bottom tab bar
 
   // ---------- views ----------
   const VIEWS = ['markets', 'market', 'alerts', 'record'];
@@ -52,34 +53,39 @@
     if (!pill) { pill = document.createElement('span'); pill.className = 'eg-nav-pill'; pill.setAttribute('aria-hidden', 'true'); nav.prepend(pill); nav.classList.add('has-pill'); instant = true; }
     if (!b || !b.offsetWidth) { pill.hidden = true; return; }
     pill.hidden = false;
+    if (narrowNav.matches) { // phones: CSS places the pill from the tab's index, so it follows the bar as it grows and shrinks
+      pill.style.width = pill.style.height = pill.style.translate = '';
+      nav.style.setProperty('--eg-i', [...nav.querySelectorAll('button')].indexOf(b));
+      return;
+    }
     if (instant || calm.matches) pill.classList.add('instant');
     pill.style.width = b.offsetWidth + 'px'; pill.style.height = b.offsetHeight + 'px';
     pill.style.translate = `${b.offsetLeft}px ${b.offsetTop}px`;
     if (instant || calm.matches) { void pill.offsetWidth; pill.classList.remove('instant'); }
   }
+  narrowNav.addEventListener('change', () => movePill(true));
   { let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => movePill(true), 80); }); }
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => movePill(true));
 
-  // ---------- phones: the bottom tab bar hides while scrolling down, comes back when scrolling up ----------
-  // The script only decides hide / show (after 24 px down or 12 px up, so small wobbles do nothing); the slide itself
-  // is a CSS transform the phone animates on its own. Always shown near the top, at the end of the page and while it
-  // has keyboard focus. Reduce motion: it fades in place.
+  // ---------- phones: the bottom tab bar is always shown; it shrinks while scrolling down, grows while scrolling up ----------
+  // The script only decides compact / full (after 24 px down or 12 px up, so small wobbles do nothing); the resize
+  // itself is a CSS transition. Full size near the top, at the end of the page and while it has keyboard focus.
   {
-    const narrow = window.matchMedia('(max-width: 760px)'), nav = document.querySelector('.eg-nav');
+    const nav = document.querySelector('.eg-nav');
     let lastY = window.scrollY, acc = 0, ticking = false;
-    const show = (on) => document.body.classList.toggle('eg-nav-hide', !on);
+    const compact = (on) => document.body.classList.toggle('eg-nav-compact', on);
     const update = () => {
       ticking = false;
       const y = window.scrollY, dy = y - lastY; lastY = y;
       const atEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 4;
-      if (!narrow.matches || y < 80 || atEnd || (nav && nav.contains(document.activeElement))) { acc = 0; show(true); return; }
+      if (!narrowNav.matches || y < 60 || atEnd || (nav && nav.contains(document.activeElement))) { acc = 0; compact(false); return; }
       if (!dy) return;
       if (Math.sign(dy) !== Math.sign(acc)) acc = 0; // direction changed: start counting again
       acc += dy;
-      if (acc > 24) show(false); else if (acc < -12) show(true);
+      if (acc > 24) compact(true); else if (acc < -12) compact(false);
     };
     window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
-    narrow.addEventListener('change', () => show(true));
+    narrowNav.addEventListener('change', () => compact(false));
   }
 
   // ---------- back to top: shown once the page has scrolled more than one screen ----------
