@@ -88,6 +88,84 @@
     narrowNav.addEventListener('change', () => compact(false));
   }
 
+  // ---------- phones: press and hold the tab bar, slide to a tab, let go to open it (like the iOS tab bar) ----------
+  // A quick tap works as before. Holding (or sliding sideways) lifts the selection pill, which follows the finger;
+  // the tab under the finger lights up with a small haptic tick, and letting go opens it.
+  {
+    const nav = document.querySelector('.eg-nav');
+    let hap = null;
+    const tick = () => { // Android: vibrate; iPhone (Safari 18+): toggling a hidden switch gives a light tick
+      try {
+        if (navigator.vibrate) { navigator.vibrate(8); return; }
+        if (!hap) {
+          const box = document.createElement('div'); box.setAttribute('aria-hidden', 'true');
+          box.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
+          const inp = document.createElement('input'); inp.type = 'checkbox'; inp.id = 'eg-hap'; inp.tabIndex = -1; inp.setAttribute('switch', '');
+          inp.addEventListener('focus', () => inp.blur());
+          hap = document.createElement('label'); hap.htmlFor = 'eg-hap';
+          box.append(inp, hap); document.body.append(box);
+        }
+        hap.click();
+      } catch { /* no haptics: fine */ }
+    };
+    const buttons = () => [...nav.querySelectorAll('button[data-go]')];
+    const btnAt = (x) => { // nearest tab by x, so the finger may drift above or below the bar
+      let best = null, d = Infinity;
+      for (const b of buttons()) { const r = b.getBoundingClientRect(), dd = Math.abs(x - (r.left + r.width / 2)); if (dd < d) { d = dd; best = b; } }
+      return best;
+    };
+    let st = null, eatClick = false;
+    const follow = () => { // every frame while dragging: the pill sits under the finger (also while the bar grows)
+      if (!st || !st.drag) return;
+      const pill = nav.querySelector('.eg-nav-pill');
+      if (pill) {
+        const r = nav.getBoundingClientRect(), base = r.left + nav.clientLeft + 5, w = pill.offsetWidth;
+        const room = nav.clientWidth - 10 - w;
+        pill.style.translate = `${Math.min(Math.max(st.x - base - w / 2, 0), room)}px 0`;
+      }
+      const b = btnAt(st.x);
+      if (b && b !== st.over) { if (st.over) st.over.classList.remove('eg-hover'); st.over = b; b.classList.add('eg-hover'); tick(); }
+      st.raf = requestAnimationFrame(follow);
+    };
+    const startDrag = () => {
+      if (!st || st.drag) return;
+      clearTimeout(st.timer); st.drag = true;
+      document.body.classList.remove('eg-nav-compact');
+      nav.classList.add('eg-drag');
+      try { nav.setPointerCapture(st.id); } catch { /* fine */ }
+      follow();
+    };
+    const end = (commit) => {
+      if (!st) return;
+      const s = st; st = null; clearTimeout(s.timer); cancelAnimationFrame(s.raf);
+      if (!s.drag) return; // a plain tap: the normal click opens the tab
+      eatClick = true; setTimeout(() => { eatClick = false; }, 450);
+      nav.classList.remove('eg-drag');
+      buttons().forEach((b) => b.classList.remove('eg-hover'));
+      const pill = nav.querySelector('.eg-nav-pill'); if (pill) pill.style.translate = ''; // springs into the tab's slot
+      const b = commit && s.over;
+      if (b && b.dataset.go !== document.body.dataset.view) { replay(b, 'eg-bounce'); setView(b.dataset.go, { focus: true }); }
+      else movePill();
+    };
+    nav.addEventListener('pointerdown', (e) => {
+      if (!narrowNav.matches || e.button !== 0 || st) return;
+      st = { id: e.pointerId, x: e.clientX, y: e.clientY, drag: false, over: null, raf: 0, timer: setTimeout(startDrag, 260) };
+    });
+    nav.addEventListener('pointermove', (e) => {
+      if (!st || e.pointerId !== st.id) return;
+      if (!st.drag) {
+        if (Math.abs(e.clientX - st.x) > 10) { st.x = e.clientX; startDrag(); }
+        else if (Math.abs(e.clientY - st.y) > 16) end(false);
+        return;
+      }
+      st.x = e.clientX;
+    });
+    nav.addEventListener('pointerup', (e) => { if (st && e.pointerId === st.id) end(true); });
+    nav.addEventListener('pointercancel', (e) => { if (st && e.pointerId === st.id) end(false); });
+    nav.addEventListener('click', (e) => { if (eatClick) { eatClick = false; e.stopPropagation(); e.preventDefault(); } }, true); // the drag already chose
+    nav.addEventListener('contextmenu', (e) => { if (narrowNav.matches) e.preventDefault(); });
+  }
+
   // ---------- back to top: shown once the page has scrolled more than one screen ----------
   {
     const btn = $('eg-top'); let ticking = false;
