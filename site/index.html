@@ -838,7 +838,18 @@
   .eg-nav.has-pill button[aria-current="page"] { background: transparent; }
   /* phones: the pill follows the bar's size by itself (a quarter of the inside width, moved by the tab's index),
      so it stays on its tab while the bar grows and shrinks */
-  @media (max-width: 760px) { .eg-nav-pill { background: var(--accent-soft); border-radius: 999px; left: 5px; top: 5px; bottom: 5px; width: calc((100% - 10px) / 4); translate: calc(var(--eg-i, 0) * 100%) 0; } }
+  @media (max-width: 760px) {
+    .eg-nav-pill { background: var(--accent-soft); border-radius: 999px; left: 5px; top: 5px; bottom: 5px; width: calc((100% - 10px) / 4); translate: calc(var(--eg-i, 0) * 100%) 0;
+      transition: translate .5s cubic-bezier(.34, 1.3, .5, 1), scale .4s cubic-bezier(.34, 1.3, .5, 1), background-color .2s ease, box-shadow .2s ease; }
+    /* press and hold: the bar is a touch surface (no page scroll, no text selection or callout); the pill lifts and follows the finger */
+    .eg-nav { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+    .eg-nav.eg-drag .eg-nav-pill { transition: scale .3s cubic-bezier(.34, 1.56, .64, 1), background-color .2s ease, box-shadow .2s ease; scale: 1.1 1.12;
+      background: color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: 0 4px 16px rgba(0,0,0,.25), inset 0 1px 0 rgba(255,255,255,.12); }
+    .eg-nav.eg-drag button[aria-current="page"] { color: var(--muted); }
+    .eg-nav.eg-drag button.eg-hover { color: var(--accent-text); }
+    .eg-nav button svg { transition: scale .25s cubic-bezier(.34, 1.56, .64, 1); }
+    .eg-nav.eg-drag button.eg-hover svg { scale: 1.14; }
+  }
   @media (min-width: 761px) { .eg-nav-pill { border-radius: 4px; } .eg-nav-fade { display: none; } }
   .eg-nav button.eg-bounce svg { animation: eg-bounce .5s var(--ease-spring); }
   @keyframes eg-bounce { 30% { scale: .78; } 65% { scale: 1.14; } }
@@ -1543,7 +1554,7 @@
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
 <script src="app.js?v=12"></script>
-<script src="edison.js?v=31"></script>
+<script src="edison.js?v=32"></script>
 <script src="pwa.js?v=1"></script>
 </body>
 </html>
