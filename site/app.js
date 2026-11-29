@@ -1500,7 +1500,7 @@
     drawTg();
     const A = DATA.alerts, list = $('al-list');
     list.replaceChildren();
-    const icon = { move: '📈', level: '🧱', flip: '🔄', analyst: '🧠', event: '🗓', step: '' };
+    const icon = { move: '📈', level: '🧱', flip: '🔄', analyst: '🧠', event: '🗓', step: '', news: '📰' };
     const all = (A && A.log) || [], open = moreState('alerts');
     const recent = all.filter((x) => isRecent(x.t));
     const items = open ? all : recent;
@@ -1508,9 +1508,10 @@
     for (const x of items) {
       const li = el('li');
       li.append(el('span', { class: 'when' }, new Date(x.t).toLocaleString(undefined, { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })), el('span', {}, `${icon[x.type] ?? '•'} ${x.text}`.trim()));
+      if (x.link && /^https?:\/\//.test(x.link)) li.lastChild.append(' ', el('a', { href: x.link, target: '_blank', rel: 'noopener noreferrer' }, 'Read'));
       list.append(li);
     }
-    const how = 'Alerts cover every 0.5% price move since the previous price alert (▲ / ▼), unusual daily moves, breaks of the 50- and 200-day averages and the 20-session high or low, the model lean flipping between bullish and bearish, the AI analyst switching between bullish and bearish, and reminders before scheduled reports. Each fires once.';
+    const how = 'Alerts cover every 0.5% price move since the previous price alert (▲ / ▼), unusual daily moves, breaks of the 50- and 200-day averages and the 20-session high or low, the model lean flipping between bullish and bearish, the AI analyst switching between bullish and bearish, fresh headlines the AI judges market-moving, and reminders before scheduled reports. Each fires once.';
     $('al-note').textContent = !A ? 'Alerts start with the next refresh.'
       : (all.length ? '' : 'No alerts for this market in the last 7 days. ') + how + (!A.telegram ? ' They can also be sent to Telegram: see the README.' : A.muted ? ' Telegram is switched off for this market (the switch at the top of the page), so they show here only.' : ' They are also sent to Telegram; switch that off for this market at the top of the page.');
   }

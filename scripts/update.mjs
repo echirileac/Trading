@@ -1480,31 +1480,38 @@ async function aiFor(m, out, prevAi, now) {
 // headlines are sent, in one batch per market per news refresh. gpt-oss-20b goes first (the analyst note starts on
 // gpt-oss-120b, and each Groq model has its own free daily allowance). Groq's Llama models left the free plan on
 // 16 Aug 2026. A model Groq does not serve is skipped for the rest of the run. Any failure keeps the keyword scores.
-const NEWS_AI_VERSION = 1;
+const NEWS_AI_VERSION = 2; // 2: adds "big" (market-moving news, sent as a news alert)
 const NEWS_AI_MODELS = (process.env.NEWS_AI_MODELS || 'openai/gpt-oss-20b,openai/gpt-oss-120b').split(',').map((x) => x.trim()).filter(Boolean);
 const NEWS_AI_CATEGORIES = (process.env.NEWS_AI_CATEGORIES || 'equity,etf').split(',').map((x) => x.trim()).filter(Boolean);
-const NEWS_AI_BATCH = 20;          // headlines per request
+const NEWS_AI_BATCH = 20;
+const NEWS_ALERTS_ON = (process.env.ALERT_TYPES || 'news').split(',').map((x) => x.trim()).includes('news');          // headlines per request
 const NEWS_AI_RETRY_MIN = 14;      // after a failed attempt, wait for the next news refresh
 let newsAiCallsLeft = Number(process.env.NEWS_AI_MAX_PER_RUN) || 6;
 const NEWS_AI_SYSTEM = `You score news headlines for a trader who watches one market.
 For each numbered headline return:
-- "about": true if the story is mainly about this company or directly affects its share price; false if it only mentions the company in passing, lists many stocks, or is mainly about something else.
+- "about": true if the story is mainly about this market (the company, or the commodity) or directly affects its price; false if it only mentions it in passing, lists many markets, or is mainly about something else.
 - "score": the likely effect on this market's price over the next 1 to 5 trading days, an integer from -2 to 2: -2 clearly negative, -1 mildly negative, 0 neutral, mixed, unclear or already priced in, 1 mildly positive, 2 clearly positive. A headline that only reports a past price move ("shares fall 5%") gets at most 1 point in that direction. Opinion pieces and "should you buy" articles get at most 1 point.
+- "big": true only for news a trader in this market must see now because it can move the price sharply within a day: an unexpected supply or demand shock (outage, pipeline or LNG plant shutdown, hurricane, freeze, sanctions, war escalation, OPEC+ decision), an official report far from expectations (EIA storage, inventories), earnings or guidance far from expectations, a takeover, a major regulatory or court decision, a big contract won or lost, a sudden CEO exit, a sharp change in the weather outlook for gas. false for routine market wraps, reports of a price move, previews, opinion and "should you buy" pieces, analyst rating notes, and stories that repeat older news. Most headlines are false.
 - "why": the reason in at most 12 plain words.
 Judge only from the headline and source. Do not assume facts that are not in the headline.
-Answer with only a JSON object: {"items":[{"i":1,"about":true,"score":0,"why":"..."}]}`;
+Answer with only a JSON object: {"items":[{"i":1,"about":true,"score":0,"big":false,"why":"..."}]}`;
 
 async function aiScoreNews(m, news, prevNews, now) {
   const items = news.items || [];
-  if (!NEWS_AI_CATEGORIES.includes(m.category) || !items.length) return;
+  const scoring = NEWS_AI_CATEGORIES.includes(m.category);
+  if ((!scoring && !NEWS_ALERTS_ON) || !items.length) return;
+  // where the AI does not score the news signal it only screens headlines for news alerts: kept as aiq, not ai
+  const F = scoring ? 'ai' : 'aiq';
   // reuse earlier AI scores for the same headline
-  const cache = new Map((prevNews?.items || []).filter((x) => x.ai && x.ai.v === NEWS_AI_VERSION).map((x) => [titleKey(x.title), x.ai]));
-  for (const it of items) if (!it.ai || it.ai.v !== NEWS_AI_VERSION) { const c = cache.get(titleKey(it.title)); if (c) it.ai = c; else delete it.ai; }
-  const prevScorer = news.scorer || prevNews?.scorer || {};
-  news.scorer = { kind: 'ai', model: prevScorer.model, triedAt: prevScorer.triedAt, error: prevScorer.error };
-  const todo = items.filter((it) => !it.ai).slice(0, NEWS_AI_BATCH); // newest first
+  const cache = new Map((prevNews?.items || []).filter((x) => x[F] && x[F].v === NEWS_AI_VERSION).map((x) => [titleKey(x.title), x[F]]));
+  for (const it of items) if (!it[F] || it[F].v !== NEWS_AI_VERSION) { const c = cache.get(titleKey(it.title)); if (c) it[F] = c; else delete it[F]; }
+  const prevScorer = (scoring ? news.scorer || prevNews?.scorer : news.screen || prevNews?.screen) || {};
+  const result = { kind: 'ai', model: prevScorer.model, triedAt: prevScorer.triedAt, error: prevScorer.error };
+  if (scoring) news.scorer = result; else news.screen = result;
+  const setR = (r) => { if (scoring) news.scorer = r; else news.screen = r; };
+  const todo = items.filter((it) => !it[F]).slice(0, NEWS_AI_BATCH); // newest first
   const retryOk = !news.reused || !prevScorer.error || !prevScorer.triedAt || now - Date.parse(prevScorer.triedAt) > NEWS_AI_RETRY_MIN * 60e3;
-  if (todo.length && !GROQ_KEY) news.scorer = { kind: 'keywords', error: 'no GROQ_API_KEY' };
+  if (todo.length && !GROQ_KEY) setR({ kind: 'keywords', error: 'no GROQ_API_KEY' });
   else if (todo.length && retryOk && newsAiCallsLeft > 0) {
     newsAiCallsLeft--;
     const what = `${m.name} (${m.symbol}${m.exchange ? ', ' + m.exchange : ''}${m.category === 'etf' ? ', ETF' : m.category === 'equity' ? ' shares' : ''})${m.newsContext ? `. ${m.newsContext}` : ''}`;
@@ -1521,13 +1528,13 @@ async function aiScoreNews(m, news, prevNews, now) {
         for (const x of Array.isArray(j.items) ? j.items : []) {
           const it = todo[Number(x.i) - 1];
           const s = Math.round(Number(x.score));
-          if (!it || it.ai || !isFinite(s)) continue;
-          it.ai = { v: NEWS_AI_VERSION, s: clamp(s, -2, 2), rel: x.about !== false && x.about !== 'false', why: String(x.why ?? '').replace(/\s+/g, ' ').trim().slice(0, 100), m: model.replace(/^.*\//, '') };
+          if (!it || it[F] || !isFinite(s)) continue;
+          it[F] = { v: NEWS_AI_VERSION, s: clamp(s, -2, 2), rel: x.about !== false && x.about !== 'false', big: x.big === true || x.big === 'true' || undefined, why: String(x.why ?? '').replace(/\s+/g, ' ').trim().slice(0, 100), m: model.replace(/^.*\//, '') };
           n++;
         }
         if (!n) throw new Error(`no usable scores in the reply: ${r.text.replace(/\s+/g, ' ').slice(0, 160)}`);
-        news.scorer = { kind: 'ai', model, triedAt: new Date(now).toISOString() };
-        console.log(`::notice title=AI news ${m.id}::${n} of ${todo.length} new headlines scored by ${model} (${r.usage ? r.usage.input + ' in / ' + r.usage.output + ' out tokens' : 'usage n/a'})`);
+        setR({ kind: 'ai', model, triedAt: new Date(now).toISOString() });
+        console.log(`::notice title=AI news ${m.id}::${n} of ${todo.length} new headlines ${scoring ? 'scored' : 'screened for news alerts'} by ${model} (${r.usage ? r.usage.input + ' in / ' + r.usage.output + ' out tokens' : 'usage n/a'})`);
         done = true;
         break;
       } catch (e) {
@@ -1537,11 +1544,17 @@ async function aiScoreNews(m, news, prevNews, now) {
     }
     if (!done && !errors.length) errors.push('every AI model is unavailable or at its limit for this run');
     if (!done) {
-      news.scorer = { kind: 'ai', model: prevScorer.model, triedAt: new Date(now).toISOString(), error: errors.join(' | ').slice(0, 300) };
-      console.log(`::warning title=AI news ${m.id}::keyword scores kept for new headlines - ${errors.join(' | ').slice(0, 300)}`);
+      setR({ kind: 'ai', model: prevScorer.model, triedAt: new Date(now).toISOString(), error: errors.join(' | ').slice(0, 300) });
+      console.log(`::warning title=AI news ${m.id}::${scoring ? 'keyword scores kept for new headlines' : 'news alerts wait for the next refresh'} - ${errors.join(' | ').slice(0, 300)}`);
     }
   }
   for (const it of items) it.score = storyScore(it);
+  if (!scoring) {
+    const nQ = items.filter((it) => it.aiq).length;
+    news.status = [...(news.status || []).filter((s) => !/^AI news (scoring|screening)/.test(s.name)),
+      { name: `AI news screening for alerts: ${nQ} of ${items.length} stories checked${news.screen.model ? ` (${news.screen.model} on Groq)` : ''}`, ok: nQ === items.length || !news.screen.error, error: news.screen.error || '' }];
+    return;
+  }
   const nAi = items.filter((it) => it.ai).length, off = items.filter((it) => it.ai && it.ai.rel === false).length;
   news.status = [...(news.status || []).filter((s) => !/^AI news scoring/.test(s.name)),
     { name: `AI news scoring: ${nAi} of ${items.length} stories scored${off ? `, ${off} not about this market` : ''}${news.scorer.model ? ` (${news.scorer.model} on Groq)` : ''}`, ok: nAi === items.length || !news.scorer.error, error: news.scorer.error || (nAi < items.length ? 'the rest keep keyword scores until the next refresh' : '') }];
@@ -1555,11 +1568,16 @@ const ALERTS_VERSION = 1;
 const TG_TOKEN = process.env.TELEGRAM_BOT_TOKEN || '';
 const TG_CHAT = process.env.TELEGRAM_CHAT_ID || '';
 const TG_API = process.env.TELEGRAM_API || 'https://api.telegram.org'; // overridable for local tests
-const ALERT_TYPES = (process.env.ALERT_TYPES || 'move,step,level,flip,analyst,event').split(',').map((x) => x.trim()).filter(Boolean);
+const ALERT_TYPES = (process.env.ALERT_TYPES || 'move,step,level,flip,analyst,event,news').split(',').map((x) => x.trim()).filter(Boolean);
 const ALERT_MARKETS = (process.env.ALERT_MARKETS || '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean); // empty = all
 const ALERT_TZ = process.env.ALERT_TZ || 'Europe/Bucharest';
 const ALERT_QUIET = (process.env.ALERT_QUIET_HOURS || '').match(/^(\d{1,2})-(\d{1,2})$/); // e.g. 23-7: sent silently
 const ALERT_EVENT_LEAD_MIN = Number(process.env.ALERT_EVENT_LEAD_MIN) || 60;
+// important news: a fresh headline the AI marks as market-moving ("big"). Only headlines published in the last
+// ALERT_NEWS_MAX_AGE_H hours count, at most ALERT_NEWS_PER_RUN per market per refresh, and a headline that mostly
+// repeats one already sent in the last 12 hours (another outlet on the same story) is skipped.
+const ALERT_NEWS_MAX_AGE_H = Number(process.env.ALERT_NEWS_MAX_AGE_H) || 4;
+const ALERT_NEWS_PER_RUN = 2;
 // price steps: an alert each time the price has moved this many % from the price at the market's previous step alert
 const ALERT_STEP_PCT = process.env.ALERT_STEP_PCT === undefined || process.env.ALERT_STEP_PCT === '' ? 0.5 : Number(process.env.ALERT_STEP_PCT) || 0; // 0 = off
 const ALERT_STEP_MARKETS = (process.env.ALERT_STEP_MARKETS || '').split(',').map((x) => x.trim().toUpperCase()).filter(Boolean); // empty = all
@@ -1709,6 +1727,29 @@ function alertsFor(m, out, prev, now) {
   }
   for (const [k, t] of Object.entries(st.evAt)) if (now - Date.parse(t.length === 10 ? t + 'T23:59:59Z' : t) > 2 * 864e5) delete st.evAt[k];
 
+  // 6. Important news: a fresh headline the AI marked as market-moving. Several outlets often carry the same story,
+  //    so a headline sharing most of its words with one sent in the last 12 hours is skipped.
+  const words = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9%$. ]+/g, ' ').split(/\s+/).filter((w) => w.length > 3));
+  const similar = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n / Math.max(1, Math.min(a.size, b.size)) >= 0.6; };
+  st.newsT = (st.newsT || []).filter((x) => now - Date.parse(x.t) < 12 * 36e5);
+  let nNews = 0;
+  for (const it of (out.news?.items || []).slice().sort((a, b) => Date.parse(a.publishedAt) - Date.parse(b.publishedAt))) {
+    const a = it.ai || it.aiq;
+    if (!a || a.v !== NEWS_AI_VERSION || !a.big || a.rel === false) continue;
+    const age = now - Date.parse(it.publishedAt);
+    if (!(age >= -36e5 && age <= ALERT_NEWS_MAX_AGE_H * 36e5)) continue;
+    const key = `news:${titleKey(it.title).slice(0, 80)}`;
+    if (st.sent[key] || nNews >= ALERT_NEWS_PER_RUN) continue;
+    const w = words(it.title);
+    if (st.newsT.some((x) => similar(w, words(x.title)))) { st.sent[key] = new Date(now).toISOString(); continue; }
+    const mins = Math.max(0, Math.round(age / 60e3)), ago = mins < 60 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`;
+    const lean = a.s > 0 ? 'likely positive' : a.s < 0 ? 'likely negative' : 'direction unclear';
+    if (fire('news', key, `${it.title} (${it.source}, ${ago}) · ${lean} for the price${a.why ? `: ${a.why}` : ''}`, { link: /^https?:\/\//.test(it.link || '') ? it.link : undefined, lean: Math.sign(a.s) })) {
+      st.newsT.push({ t: new Date(now).toISOString(), title: it.title });
+      nNews++;
+    }
+  }
+
   // forget sent markers older than 3 days, except the ones that hold state; move and reschedule notes are kept until the release is past
   for (const [k, t] of Object.entries(st.sent)) {
     const ev = k.match(/^ev(?:move|chg):.*:(\d{4}-\d{2}-\d{2}(?:T[\d:.]+Z)?)$/);
@@ -1735,9 +1776,9 @@ function alertMessages(base) {
   for (const b of boxes) {
     const items = b.items.filter((x) => x.type !== 'event');
     if (!items.length) continue;
-    const icon = { move: '📈', level: '🧱', flip: '🔄', analyst: '🧠', step: '' };
+    const icon = { move: '📈', level: '🧱', flip: '🔄', analyst: '🧠', step: '', news: '📰' };
     const chg = b.changePct != null ? ` (${b.changePct > 0 ? '+' : ''}${b.changePct.toFixed(2)}%)` : '';
-    parts.push(`<b>${esc(b.name)}</b> ${Number(b.last).toFixed(b.dec)}${chg}\n` + items.map((x) => `${icon[x.type] ?? '•'} ${esc(x.text)}`.trim()).join('\n') + (base ? `\n<a href="${esc(base)}#${encodeURIComponent(b.id)}/1d">Open ${esc(b.id)}</a>` : ''));
+    parts.push(`<b>${esc(b.name)}</b> ${Number(b.last).toFixed(b.dec)}${chg}\n` + items.map((x) => `${icon[x.type] ?? '•'} ${x.type === 'news' ? '<b>Important news:</b> ' : ''}${esc(x.text)}${x.link ? ` <a href="${esc(x.link)}">Read</a>` : ''}`.trim()).join('\n') + (base ? `\n<a href="${esc(base)}#${encodeURIComponent(b.id)}/1d">Open ${esc(b.id)}</a>` : ''));
   }
   for (const e of events.values()) parts.push(`🗓 <b>${esc(e.name)}</b> ${esc(e.when)}\nMarkets: ${esc(e.ids.join(', '))}`);
   if (!parts.length) return [];
@@ -1777,6 +1818,7 @@ async function buildNatgas(base, now) {
   const log = await carryForward('NATGAS', prev, now);
   const px = await loadPrices(prev, now);
   const news = await loadNews(prev, now, GAS_PROFILE);
+  await aiScoreNews(NATGAS, news, prev?.news, now);
   const tf = mtfFor(NATGAS, px, prev, log, now);
   const fc = buildForecast(px, news, now, { calendar: 'ng', category: 'energy', hol: holKind(NATGAS), mtf: tf.signal });
   const out = packOutput(NATGAS, px, news, fc, now, marketStatus(new Date(now)));

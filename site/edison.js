@@ -926,8 +926,8 @@
   }
 
   // ---------- alerts: one feed for every market ----------
-  const AL_TYPES = [['all', 'All'], ['step', 'Price steps'], ['move', 'Big moves'], ['level', 'Levels'], ['flip', 'Model lean'], ['analyst', 'Analyst'], ['event', 'Events']];
-  const AL_ICON = { move: '↗', level: '—', flip: '⇄', analyst: 'AI', event: '◷' };
+  const AL_TYPES = [['all', 'All'], ['step', 'Price steps'], ['move', 'Big moves'], ['level', 'Levels'], ['flip', 'Model lean'], ['analyst', 'Analyst'], ['news', 'News'], ['event', 'Events']];
+  const AL_ICON = { move: '↗', level: '—', flip: '⇄', analyst: 'AI', event: '◷', news: '≡' };
   let AL_F = get('eg-alf', 'all'), AL_M = get('eg-alm', 'all');
   const FEED = { at: 0, rows: null, busy: false, markets: [] };
   async function loadFeed(force) {
@@ -1016,6 +1016,7 @@
       const icCls = r.type === 'step' ? (ic === '▼' ? 'down' : 'up') : '';
       const tx = el('div', { class: 'tx' });
       tx.append(el('span', { class: 'mk' }, r.name), el('span', {}, r.type === 'step' ? txt.replace(/^[▲▼]\s*/, '') : txt));
+      if (r.link && /^https?:\/\//.test(r.link)) tx.append(' ', el('a', { href: r.link, target: '_blank', rel: 'noopener noreferrer' }, 'Read'));
       li.append(el('span', { class: 'ic ' + icCls, 'aria-hidden': 'true' }, ic), tx, el('span', { class: 'tm' }, d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })));
       ul.append(li);
     }
