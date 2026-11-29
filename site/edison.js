@@ -276,26 +276,42 @@
     $('eg-event').hidden = !ev;
     if (ev) { $('eg-event-n').textContent = ev.name; $('eg-event-w').textContent = ev.when; }
   }
-  function fitLadderLabels(lbs) {
-    if (!lbs.clientWidth) return; // hidden: checked again by the observer once shown
-    lbs.classList.remove('stack');
-    if (lbs.scrollWidth > lbs.clientWidth + 1) lbs.classList.add('stack');
+  // low/high of the last n daily bars (the current session included): the fixed yardstick the forecast is drawn on,
+  // so the bands move along it from day to day instead of always filling the bar
+  function recentRange(daily, n = 20) {
+    const rows = (daily || []).slice(-n).filter((r) => r && r.c > 0);
+    if (rows.length < 5) return null;
+    const lo = Math.min(...rows.map((r) => (r.l > 0 ? r.l : r.c))), hi = Math.max(...rows.map((r) => (r.h > 0 ? r.h : r.c)));
+    return hi > lo ? { lo, hi, n: rows.length } : null;
   }
-  const LADDER_RO = new ResizeObserver((es) => es.forEach((e) => fitLadderLabels(e.target)));
   function drawLadder(D, H) {
     const box = $('eg-ladder'), h = D.forecast && D.forecast.horizons && D.forecast.horizons[H];
     box.replaceChildren();
     if (!h || h.lo90 == null || h.hi90 == null) return;
-    const lo = h.lo90, hi = h.hi90, last = D.price.last;
-    const x = (v) => Math.max(1, Math.min(99, 8 + 84 * (v - lo) / Math.max(1e-9, hi - lo)));
-    const bar = (cls, a, b) => { const d = el('div', { class: cls }); d.style.left = x(a) + '%'; d.style.width = (x(b) - x(a)) + '%'; return d; };
+    const lo = h.lo90, hi = h.hi90, last = D.price.last, rr = recentRange(D.price.daily);
+    // scale: the recent range and the forecast together, with a little room at the ends
+    let a = Math.min(lo, last, rr ? rr.lo : lo), b = Math.max(hi, last, rr ? rr.hi : hi);
+    const pad = 0.04 * Math.max(1e-9, b - a); a -= pad; b += pad;
+    const x = (v) => Math.max(0, Math.min(100, 100 * (v - a) / Math.max(1e-9, b - a)));
+    const bar = (cls, p, q) => { const d = el('div', { class: cls }); d.style.left = x(p) + '%'; d.style.width = (x(q) - x(p)) + '%'; return d; };
     const at = (cls, v) => { const d = el('div', { class: cls }); d.style.left = x(v) + '%'; return d; };
-    // labels in a row under the bar: low and high at the ends, "now · centre" between them, or on its own line
-    // when it does not fit (narrow phones), so they never overlap
-    const lbs = el('div', { class: 'lbs' });
-    lbs.append(el('div', { class: 'lb e0' }, MW.usd(lo)), el('div', { class: 'lb mid' }, `now ${MW.usd(last)} · centre ${MW.usd(h.center)}`), el('div', { class: 'lb e1' }, MW.usd(hi)));
-    box.append(el('div', { class: 't' }), bar('w', lo, hi), bar('l', h.lo68, h.hi68), at('c', h.center), at('n', last), lbs);
-    fitLadderLabels(lbs); LADDER_RO.observe(lbs); // re-checked when the row becomes visible or changes width
+    const parts = [el('div', { class: 't' })];
+    let where = '';
+    if (rr) {
+      // bracket over the bar marking the last 20 sessions' low and high, labelled at its ends (one centred label when narrow)
+      const br = bar('r', rr.lo, rr.hi), N = rr.n, two = (x(rr.hi) - x(rr.lo)) / 100 * (box.clientWidth || 320) >= 190;
+      const rl = two ? bar('rl', rr.lo, rr.hi) : el('div', { class: 'rl one' });
+      if (two) rl.append(el('span', {}, `${N}-day low ${MW.usd(rr.lo)}`), el('span', {}, `high ${MW.usd(rr.hi)}`));
+      else rl.append(el('span', {}, `${N}-day range ${MW.usd(rr.lo)} – ${MW.usd(rr.hi)}`));
+      parts.push(rl, br);
+      const up = Math.round(100 * Math.max(0, Math.min(1, (last - rr.lo) / (rr.hi - rr.lo))));
+      where = ` · ${up >= 95 ? `at its ${N}-day high` : up <= 5 ? `at its ${N}-day low` : `${up}% up its ${N}-day range`}`;
+    }
+    const lbs = el('div', { class: 'lbs' + (rr ? ' scaled' : '') });
+    lbs.append(el('div', { class: 'lb mid' }, `now ${MW.usd(last)} · centre ${MW.usd(h.center)}${where}`));
+    parts.push(bar('w', lo, hi), bar('l', h.lo68, h.hi68), at('c', h.center), at('n', last), lbs);
+    box.classList.toggle('has-r', !!rr);
+    box.append(...parts);
     const key = ((D.meta && D.meta.id) || S.CUR_ID) + '|' + H;
     if (key !== LADDER_KEY) { LADDER_KEY = key; replay(box, 'eg-grow'); }
   }
@@ -869,9 +885,24 @@
       if (h && h.lo68 != null) {
         const rg = el('div', { class: 'rg' }), r1 = el('div', { class: 'r1' });
         r1.append(el('span', { class: 'flat' }, `${H}-day likely range`), el('span', {}, `${MW.fmt(h.lo68, dec)} – ${MW.fmt(h.hi68, dec)}`));
-        const bar = el('div', { class: 'bar', title: 'Where today\'s price sits inside the likely range' }), dot = el('i');
-        dot.style.left = Math.max(2, Math.min(98, 100 * (m.last - h.lo68) / Math.max(1e-9, h.hi68 - h.lo68))) + '%';
-        bar.append(dot); rg.append(r1, bar); b.append(rg);
+        const r = m.r20 && m.r20[1] > m.r20[0] ? m.r20 : null;
+        if (r) {
+          // drawn on the last 20 sessions' range, so the likely range and the price move along it day by day
+          let a = Math.min(r[0], h.lo68, m.last), z = Math.max(r[1], h.hi68, m.last);
+          const pad = 0.04 * (z - a); a -= pad; z += pad;
+          const x = (v) => Math.max(0, Math.min(100, 100 * (v - a) / Math.max(1e-9, z - a)));
+          const seg = (tag, p, q) => { const d = el(tag); d.style.left = x(p) + '%'; d.style.width = (x(q) - x(p)) + '%'; return d; };
+          const bar = el('div', { class: 'bar on20', title: `Light: the last 20 sessions' low to high · dark: the ${H}-day likely range · dot: the price now` }), dot = el('i');
+          dot.style.left = x(m.last) + '%';
+          bar.append(seg('s', r[0], r[1]), seg('b', h.lo68, h.hi68), dot);
+          const ends = el('div', { class: 'r20' });
+          ends.append(el('span', {}, `20-day low ${MW.fmt(r[0], dec)}`), el('span', {}, `high ${MW.fmt(r[1], dec)}`));
+          rg.append(r1, bar, ends); b.append(rg);
+        } else {
+          const bar = el('div', { class: 'bar', title: 'Where today\'s price sits inside the likely range' }), dot = el('i');
+          dot.style.left = Math.max(2, Math.min(98, 100 * (m.last - h.lo68) / Math.max(1e-9, h.hi68 - h.lo68))) + '%';
+          bar.append(dot); rg.append(r1, bar); b.append(rg);
+        }
       }
       if (m.tf && m.tf.l) { const tf = el('div', { class: 'tf' }), a = el('span', { class: 'tfa', 'aria-label': '15 minutes, 1 hour, 1 day' }); for (const c of m.tf.l) a.append(arrow(c)); tf.append(a, el('span', { class: 'flat' }, m.tf.title || '')); b.append(tf); }
       const tags = el('div', { class: 'tags' });

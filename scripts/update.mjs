@@ -1906,13 +1906,20 @@ async function buildTwelveData(m, prev, now, plan) {
   return { out };
 }
 
+// low/high of the last 20 daily bars: the yardstick the page draws each market's likely range on
+function range20(daily) {
+  const rows = (daily || []).slice(-20).filter((r) => r && r.c > 0);
+  if (rows.length < 5) return undefined;
+  const lo = Math.min(...rows.map((r) => (r.l > 0 ? r.l : r.c))), hi = Math.max(...rows.map((r) => (r.h > 0 ? r.h : r.c)));
+  return hi > lo ? [lo, hi] : undefined;
+}
 function summary(out, m, error) {
   if (!out) return { id: m.id, name: m.name, symbol: m.symbol, category: m.category, exchange: m.exchange || '', tv: m.tv || undefined, error };
   const h = out.forecast.horizons;
   return { id: m.id, name: m.name, symbol: m.symbol, category: m.category, exchange: m.exchange || '', tv: m.tv || undefined, last: out.price.last, changePct: out.price.changePct, decimals: out.meta.decimals,
     market: out.market, ai: out.ai?.status === 'ok' ? { stance: out.ai.stance, headline: out.ai.headline } : null, bias: out.forecast.bias, score: out.forecast.score, h: Object.fromEntries(Object.entries(h).map(([k, v]) => [k, { center: v.center, changePct: v.changePct, pUp: v.pUp, lo68: v.lo68, hi68: v.hi68, events: v.events && v.events.length ? v.events : undefined }])),
     tf: out.mtf?.verdict ? { id: out.mtf.verdict.id, dir: out.mtf.verdict.dir, title: out.mtf.verdict.title, l: MTF.TF_ORDER.map((k) => (out.mtf.tfs[k]?.ready ? out.mtf.tfs[k].label[0] : '-')).join('') } : undefined,
-    rsi: out.forecast.rsi, next: out.events && out.events[0] ? { id: out.events[0].id, name: out.events[0].name, date: out.events[0].date, at: out.events[0].at, allDay: out.events[0].allDay || undefined } : null, asOf: out.price.asOf, tgOff: TG_OFF.has(String(m.id).toUpperCase()) || undefined,
+    r20: range20(out.price.daily), rsi: out.forecast.rsi, next: out.events && out.events[0] ? { id: out.events[0].id, name: out.events[0].name, date: out.events[0].date, at: out.events[0].at, allDay: out.events[0].allDay || undefined } : null, asOf: out.price.asOf, tgOff: TG_OFF.has(String(m.id).toUpperCase()) || undefined,
     alT: out.alerts && out.alerts.log && out.alerts.log.length ? out.alerts.log.map((x) => Math.round(Date.parse(x.t) / 1000)).filter(Number.isFinite) : undefined, // alert times (unix s) for the page's unread badge
     error };
 }
