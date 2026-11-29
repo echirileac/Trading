@@ -208,10 +208,14 @@
   .eg-ladder .c { position: absolute; top: 3px; width: 2px; height: 34px; background: var(--fg); }
   .eg-ladder .n { position: absolute; top: 13px; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--bg); border: 2px solid var(--fg); }
   .eg-ladder { height: auto; min-height: 54px; }
-  .eg-ladder .lbs { position: relative; display: flex; justify-content: space-between; align-items: baseline; gap: 4px 12px; padding: 40px 0 0 calc(8% - 6px); padding-right: calc(8% - 6px); }
-  .eg-ladder .lb { font-size: 12px; color: var(--muted); white-space: nowrap; }
-  .eg-ladder .lbs.stack { flex-wrap: wrap; } /* not enough room: "now · centre" gets its own line under the two ends */
-  .eg-ladder .lbs.stack .mid { order: 3; flex-basis: 100%; text-align: center; }
+  .eg-ladder .lbs { position: relative; display: flex; justify-content: center; padding-top: 40px; }
+  .eg-ladder .lb { font-size: 12px; color: var(--muted); text-align: center; }
+  /* with the 20-day bracket on top, everything moves down 20px */
+  .eg-ladder.has-r .t { top: 38px; } .eg-ladder.has-r .w { top: 33px; } .eg-ladder.has-r .l { top: 29px; }
+  .eg-ladder.has-r .c { top: 23px; } .eg-ladder.has-r .n { top: 33px; } .eg-ladder.has-r .lbs { padding-top: 60px; }
+  .eg-ladder .r { position: absolute; top: 15px; height: 6px; box-sizing: border-box; border: 1px solid var(--muted); border-bottom: 0; }
+  .eg-ladder .rl { position: absolute; top: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 11px; line-height: 14px; color: var(--muted); white-space: nowrap; }
+  .eg-ladder .rl.one { left: 0; right: 0; justify-content: center; }
   .ev-line { margin: 0; font-size: 13px; line-height: 1.5; background: var(--banner-bg); border: 1px solid var(--banner-line); color: var(--banner-fg); border-radius: 0; padding: 10px 14px; }
   .eg-lean { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 8px 12px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
   .eg-lean .lbl { color: var(--muted); }
@@ -596,6 +600,10 @@
   .eg-tile .rg .r1 { display: flex; justify-content: space-between; gap: 8px; }
   .eg-tile .bar { position: relative; height: 6px; border-radius: 0; background: var(--accent-soft); }
   .eg-tile .bar i { position: absolute; top: -3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--fg); border: 2px solid var(--accent); }
+  .eg-tile .bar.on20 { background: var(--track); }
+  .eg-tile .bar.on20 s { position: absolute; top: 0; height: 100%; background: var(--accent-soft); }
+  .eg-tile .bar.on20 b { position: absolute; top: 0; height: 100%; background: var(--accent); opacity: .7; }
+  .eg-tile .r20 { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); margin-top: -2px; }
   .eg-tile .tf { background: none; padding: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
   .eg-tile .tfa { letter-spacing: 3px; }
   .eg-tile .tags { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
@@ -753,10 +761,10 @@
   @keyframes eg-tick-down { 0%, 25% { color: var(--down); } }
 
   /* forecast range grows from its centre when the market or horizon changes */
-  .eg-ladder.eg-grow .w, .eg-ladder.eg-grow .l { animation: eg-grow .55s var(--ease) both; }
+  .eg-ladder.eg-grow .w, .eg-ladder.eg-grow .l, .eg-ladder.eg-grow .r { animation: eg-grow .55s var(--ease) both; }
   .eg-ladder.eg-grow .l { animation-delay: .08s; }
   .eg-ladder.eg-grow .n, .eg-ladder.eg-grow .c { animation: eg-pop .3s var(--ease-spring) .25s both; }
-  .eg-ladder.eg-grow .lb { animation: eg-fade .3s ease .3s both; }
+  .eg-ladder.eg-grow .lb, .eg-ladder.eg-grow .rl { animation: eg-fade .3s ease .3s both; }
   @keyframes eg-grow { from { scale: 0 1; opacity: 0; } }
 
   /* lists the user just changed (filters, Show older, another market) come in one after another */
