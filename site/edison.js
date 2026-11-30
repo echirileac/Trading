@@ -1360,14 +1360,13 @@
       ['Two bands', '68% and 90%', '68%: ± 1 × volatility × √days. 90%: ± 1.75 × volatility × √days (1.645 covered only 87–89% in the backtest).']
     ].forEach(([k, v, t]) => { const d = el('div'); d.append(el('small', {}, k), el('b', {}, v), el('p', {}, t)); eq.append(d); });
 
-    // step 4: backtest, one column per horizon
+    // step 4: backtest for the chosen horizon (the 1 / 3 / 5 days switch above it)
     const BT = D.track && D.track.backtest, bt = $('mth-bt'); bt.replaceChildren();
     $('mth-bt').closest('.mth-sec').hidden = !BT;
     if (BT) {
       $('mth-bt-note').textContent = `Replaying the price signals on ${BT.sessions || BT[1]?.n || 'past'} past sessions. News cannot be replayed, so this tests the ranges more than the lean.`;
-      const head = el('div', { role: 'row', class: 'hd' }); head.append(cell('', document.createTextNode('')));
-      [1, 3, 5].forEach((d) => head.append(cell(d === H ? 'cur' : '', document.createTextNode(`${d} day${d > 1 ? 's' : ''}`))));
-      bt.append(head);
+      const hz = `${H} day${H > 1 ? 's' : ''}`, b = BT[H];
+      bt.setAttribute('aria-label', `Backtest results, ${hz} ahead`);
       const rows = [
         ['Likely range held the close', 'aim 68%', 68, (b) => [b.in68, b.n], (v) => (Math.abs(v - 68) <= 5 ? 'on target' : v > 68 ? 'a bit wide' : 'too narrow')],
         ['Wide range held the close', 'aim 90%', 90, (b) => [b.in90, b.n], (v) => (Math.abs(v - 90) <= 4 ? 'on target' : v > 90 ? 'a bit wide' : 'too narrow')],
@@ -1375,16 +1374,12 @@
       ];
       for (const [name, aimTxt, aim, get2, verdictOf] of rows) {
         const r = el('div', { role: 'row' }); const nm = el('div'); nm.append(el('b', {}, name), el('small', {}, aimTxt)); r.append(cell('nm', nm));
-        [1, 3, 5].forEach((d) => {
-          const b = BT[d]; if (!b) { r.append(cell('', document.createTextNode('—'))); return; }
-          const [k, n] = get2(b); const v = n ? 100 * k / n : null;
-          if (v == null) { r.append(cell('', document.createTextNode('—'))); return; }
-          const c = el('div', { class: 'bt' }); const bar = el('span', { class: 'bar' }); const fi = el('i'); fi.style.width = v + '%'; const tk = el('em'); tk.style.left = aim + '%'; bar.append(fi, tk);
-          const vd = verdictOf(v);
-          c.append(el('b', {}, Math.round(v) + '%'), bar, el('small', { class: vd === 'on target' || vd === 'useful' ? 'ok' : vd === 'coin flip' ? '' : 'off' }, vd));
-          c.title = `${k} of ${n}`;
-          r.append(cell(d === H ? 'cur' : '', c));
-        });
+        const [k, n] = b ? get2(b) : [0, 0]; const v = n ? 100 * k / n : null;
+        if (v == null) { r.append(cell('', document.createTextNode('—'))); bt.append(r); continue; }
+        const c = el('div', { class: 'bt' }); const bar = el('span', { class: 'bar' }); const fi = el('i'); fi.style.width = v + '%'; const tk = el('em'); tk.style.left = aim + '%'; bar.append(fi, tk);
+        const vd = verdictOf(v);
+        c.append(el('b', {}, Math.round(v) + '%'), bar, el('small', { class: vd === 'on target' || vd === 'useful' ? 'ok' : vd === 'coin flip' ? '' : 'off' }, vd), el('small', { class: 'of' }, `${k} of ${n} closes`));
+        r.append(cell('', c));
         bt.append(r);
       }
     }
