@@ -1357,7 +1357,9 @@
     const eq = $('mth-eq'); eq.replaceChildren();
     [['Width = volatility', `${(100 * sd).toFixed(1)}% a day`, 'A blend of the last 20 and 60 sessions, with a floor per asset class. The main driver of the ranges.'],
       ['Centre = the score\'s nudge', `${sgn(100 * drift, 2)}% a day`, `Score ${sgn(sc)} × 0.25 × volatility. Kept small on purpose: the lean has no proven edge.`],
-      ['Two bands', '68% and 90%', '68%: ± 1 × volatility × √days. 90%: ± 1.75 × volatility × √days (1.645 covered only 87–89% in the backtest).']
+      (() => { const hh = f.horizons && f.horizons[H]; return hh && hh.tuned
+        ? ['Two bands', '68% and 90%', `${H}-day ranges use self-tuned widths: 68%: ± ${hh.z68.toFixed(2)} × volatility × √days. 90%: ± ${hh.z90.toFixed(2)} × volatility × √days (standard 1 and 1.75; see step 4).`]
+        : ['Two bands', '68% and 90%', '68%: ± 1 × volatility × √days. 90%: ± 1.75 × volatility × √days (1.645 covered only 87–89% in the backtest). Self-tuned widths take over once they prove better (step 4).']; })()
     ].forEach(([k, v, t]) => { const d = el('div'); d.append(el('small', {}, k), el('b', {}, v), el('p', {}, t)); eq.append(d); });
 
     // step 4: backtest for the chosen horizon (the 1 / 3 / 5 days switch above it)
@@ -1383,6 +1385,48 @@
         bt.append(r);
       }
     }
+    drawLearn(D, H);
+  }
+
+  // step 4, continued: self-tuning ranges for the chosen horizon (scripts/learn.mjs)
+  function drawLearn(D, H) {
+    const box = $('mth-learn'), LN = D.learn && D.learn.h && D.learn.h[H];
+    box.replaceChildren(); box.hidden = !LN;
+    if (!LN) return;
+    const dec = LN.decision || {}, rp = LN.replay || {}, lv = LN.live || {}, need = D.learn.liveMin || 15, hz = `${H} day${H > 1 ? 's' : ''}`;
+    const pct = (z, s0) => { const v = Math.round(100 * (z / s0 - 1)); return v === 0 ? 'the same' : `${v < 0 ? '−' : '+'}${Math.abs(v)}%`; };
+    const gp = (g) => `${Math.abs(Math.round(1000 * g) / 10)}%`;
+    const h4 = el('h4'); h4.append(document.createTextNode(`Self-tuning ranges · ${hz}`), el('span', { class: 'st' + (dec.use ? ' on' : '') }, dec.use ? `In use since ${dec.since}` : 'Learning in shadow'));
+    const p1 = el('p'); p1.append(document.createTextNode('Learned from how far past closes landed from the centre: likely range '), el('b', {}, pct(LN.z68, 1)), document.createTextNode(', wide range '), el('b', {}, pct(LN.z90, 1.75)), document.createTextNode(' vs the standard width. Newer closes count more, and it never goes past about ±25%.'));
+    box.append(h4, p1);
+
+    // standard vs self-tuned, on forecasts the learner had not seen
+    const t = el('div', { class: 'cmp', role: 'table', 'aria-label': `Standard and self-tuned ranges, ${hz}` });
+    const row = (k, a, b, cls) => { const r = [el('span', { class: 'k' }, k), el('span', {}, a), el('span', { class: cls || '' }, b)]; t.append(...r); };
+    const group = (title, c) => {
+      if (!c || !c.n) return;
+      t.append(el('span', { class: 'hd' }, title), el('span', { class: 'hd' }, 'Standard'), el('span', { class: 'hd' }, 'Self-tuned'));
+      row('Likely range held (aim 68%)', Math.round(c.std.in68) + '%', Math.round(c.learn.in68) + '%');
+      row('Wide range held (aim 90%)', Math.round(c.std.in90) + '%', Math.round(c.learn.in90) + '%');
+      row('Likely range width', c.std.w68.toFixed(1) + '%', c.learn.w68.toFixed(1) + '%');
+      row('Score (lower is better)', c.std.is.toFixed(1), c.learn.is.toFixed(1), c.learn.is < c.std.is ? 'better' : '');
+    };
+    group(`Past year replayed · ${rp.n}`, rp);
+    group(`Live log · ${lv.n}`, lv);
+    if (t.childElementCount) box.append(t);
+
+    const msg = {
+      better: dec.use ? `Scored ${gp(lv.gain ?? rp.gain)} better on live closes and better in the replay, so the forecast uses the learned width. It goes back to the standard width by itself if it starts doing worse.` : '',
+      'waiting-live': `Scored ${gp(rp.gain)} better in the replay. It takes over once it has also done better on ${need} live closes: ${lv.n || 0} of ${need} so far.`,
+      'replay-not-better': 'Not clearly better than the standard width in the replay, so the forecast keeps the standard width.',
+      'little-history': 'Not enough price history yet to test it.',
+      'live-not-better': 'Better in the replay but not on live closes, so the forecast keeps the standard width.',
+      'replay-worse': 'It was in use but started doing worse in the replay, so the standard width is back.',
+      'live-worse': 'It was in use but started doing worse on live closes, so the standard width is back.'
+    }[dec.why] || '';
+    if (msg) box.append(el('p', {}, msg));
+    if (dec.why === 'waiting-live') { const pb = el('span', { class: 'prog', role: 'img', 'aria-label': `${lv.n || 0} of ${need} live closes` }), i = el('i'); i.style.width = Math.min(100, 100 * (lv.n || 0) / need) + '%'; pb.append(i); box.append(pb); }
+    box.append(el('p', {}, 'Score: range width plus a penalty for every close that lands outside, so narrower only wins if the ranges still hold.'));
   }
 
   { let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (!$('p-method').hidden && S.DATA && S.DATA.forecast) drawMethod(S.DATA, S.H); }, 200); }); }

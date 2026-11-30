@@ -420,6 +420,21 @@
   .mth-bt .bar em { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--fg); }
   .mth-bt .bt small { font-size: 12px; color: var(--muted); }
   .mth-bt .bt small.ok { color: var(--up); } .mth-bt .bt small.off { color: var(--neutral); }
+  /* self-tuning ranges (step 4) */
+  .mth-learn { display: grid; gap: 10px; margin-top: 6px; padding: 14px 16px; background: var(--panel2); }
+  .mth-learn h4 { margin: 0; font-size: 14px; font-weight: 600; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+  .mth-learn .st { font-size: 12px; font-weight: 600; padding: 2px 8px; background: var(--panel); color: var(--muted); border: 1px solid var(--line); }
+  .mth-learn .st.on { color: var(--up); border-color: currentColor; }
+  .mth-learn p { margin: 0; font-size: 13px !important; line-height: 1.5 !important; color: var(--muted); }
+  .mth-learn p b { color: var(--fg); font-weight: 600; }
+  .mth-learn .cmp { display: grid; grid-template-columns: minmax(0, 1.2fr) repeat(2, minmax(0, 1fr)); gap: 4px 12px; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .mth-learn .cmp > * { padding: 5px 0; border-top: 1px solid var(--line); }
+  .mth-learn .cmp .k { color: var(--muted); } .mth-learn .cmp .hd { border-top: 0; font-size: 12px; color: var(--muted); }
+  .mth-learn .cmp .better { color: var(--up); font-weight: 600; }
+  .mth-learn .prog { position: relative; height: 6px; background: var(--panel); display: block; }
+  .mth-learn .prog i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+  .r-tuned { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
+  .r-tuned b { color: var(--up); font-weight: 600; }
   .mth-limit { margin: 0; padding: 12px 14px; border-left: 3px solid var(--neutral); background: var(--warn-soft); font-size: 13.5px !important; color: var(--fg) !important; }
   .mth-full > summary { display: list-item !important; cursor: pointer; font-size: 13px; color: var(--muted); }
   .mth-full p { margin-top: 10px; font-size: 13px !important; }
@@ -1353,6 +1368,7 @@
             <div class="r-wide"><small>Wide range · 90%</small><b id="r90">—</b></div>
             <div class="r-centre"><small>Centre</small><b><span id="fc-center">—</span> <span class="fc-pct" id="fc-pct"></span></b></div>
           </div>
+          <p class="r-tuned" id="r-tuned" hidden></p>
           <div class="eg-ladder" id="eg-ladder" aria-hidden="true"></div>
           <p class="ev-line" id="fc-events" hidden></p>
           <div class="eg-lean">
@@ -1503,6 +1519,7 @@
                 <p class="note" id="mth-bt-note">Replaying the price signals on past closes. News cannot be replayed, so this tests the ranges more than the lean.</p>
                 <div class="mth-bt-tools"><nav class="seg" role="tablist" aria-label="Backtest horizon"><button role="tab" data-h="1">1 day</button><button role="tab" data-h="3">3 days</button><button role="tab" data-h="5">5 days</button></nav></div>
                 <div class="mth-bt" id="mth-bt" role="table" aria-label="Backtest results"></div>
+                <div class="mth-learn" id="mth-learn" hidden></div>
               </section>
 
 
@@ -1673,8 +1690,8 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=13"></script>
-<script src="edison.js?v=34"></script>
+<script src="app.js?v=14"></script>
+<script src="edison.js?v=35"></script>
 <script src="pwa.js?v=1"></script>
 </body>
 </html>
