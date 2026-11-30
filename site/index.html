@@ -1155,8 +1155,10 @@
     --glass-hi: rgba(255,255,255,.07); --glass-sheen: rgba(255,255,255,.03);
     --glass-float: rgba(30,30,44,.66); --glass-sheet: rgba(24,24,35,.86); --glass-solid: #171722;
     --glass-blur: blur(20px) saturate(160%);
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 1.6 0 0 0 -.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='.17'/%3E%3C/svg%3E");
   }
   :root[data-theme="light"] {
+    --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.6 0 0 0 -.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='.2'/%3E%3C/svg%3E");
     --amb-a: rgba(107,63,214,.13); --amb-b: rgba(14,138,150,.08); --amb-c: rgba(47,98,216,.08);
     --glass: rgba(255,255,255,.64); --glass-in: rgba(40,34,80,.05); --glass-line: rgba(110,104,140,.26);
     --glass-hi: rgba(255,255,255,.85); --glass-sheen: rgba(255,255,255,.35);
@@ -1164,7 +1166,8 @@
   }
   @media (prefers-color-scheme: light) {
     :root:not([data-theme="dark"]) {
-      --amb-a: rgba(107,63,214,.13); --amb-b: rgba(14,138,150,.08); --amb-c: rgba(47,98,216,.08);
+      --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.6 0 0 0 -.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)' opacity='.2'/%3E%3C/svg%3E");
+    --amb-a: rgba(107,63,214,.13); --amb-b: rgba(14,138,150,.08); --amb-c: rgba(47,98,216,.08);
       --glass: rgba(255,255,255,.64); --glass-in: rgba(40,34,80,.05); --glass-line: rgba(110,104,140,.26);
       --glass-hi: rgba(255,255,255,.85); --glass-sheen: rgba(255,255,255,.35);
       --glass-float: rgba(255,255,255,.70); --glass-sheet: rgba(250,250,253,.86); --glass-solid: #F7F7FB;
@@ -1173,9 +1176,12 @@
   /* the light behind the glass: fixed, so it stays put while the page scrolls (html keeps the solid --bg under it) */
   body { background: transparent; }
   body::after { content: ''; position: fixed; z-index: -1; top: 0; left: 0; width: 100%; height: 100vh; height: 100lvh; pointer-events: none;
-    background: radial-gradient(70vmax 55vmax at 0% 0%, var(--amb-a), transparent 65%),
+    background: var(--grain) 0 0 / 180px 180px repeat,
+                radial-gradient(70vmax 55vmax at 0% 0%, var(--amb-a), transparent 65%),
                 radial-gradient(55vmax 45vmax at 100% 38%, var(--amb-b), transparent 65%),
                 radial-gradient(65vmax 50vmax at 30% 100%, var(--amb-c), transparent 65%); }
+  /* fine film grain over that light (an SVG noise tile, white specks in dark, dark specks in light); the lock screen too */
+  .lock { background: var(--grain) 0 0 / 180px 180px repeat, radial-gradient(60% 50% at 50% 30%, var(--glow), transparent 70%), var(--bg); }
 
   /* panes */
   .card, .eg-tile, .wl-card, .eg-disagree, .app-hint { --panel2: var(--glass-in);
@@ -1218,7 +1224,7 @@
   }
   @media (prefers-reduced-transparency: reduce) {
     :root:root:root { --glass: var(--panel); --glass-float: var(--panel); --glass-sheet: var(--panel); --glass-solid: var(--panel); --glass-sheen: transparent; }
-    body::after { display: none; }
+    body::after { background: var(--grain) 0 0 / 180px 180px repeat; } /* no coloured light, grain stays */
   }
 </style>
 </head>
