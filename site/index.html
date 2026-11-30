@@ -1226,6 +1226,34 @@
     :root:root:root { --glass: var(--panel); --glass-float: var(--panel); --glass-sheet: var(--panel); --glass-solid: var(--panel); --glass-sheen: transparent; }
     body::after { background: var(--grain) 0 0 / 180px 180px repeat; } /* no coloured light, grain stays */
   }
+
+  /* ---------- one-choice switches: a sliding selection pill, like the tab bar and iOS (edison.js "every one-choice switch") ----------
+     The pill is drawn behind the options and springs to the chosen one; the chosen option's own fill steps aside for it.
+     Pressing the chosen option lifts the pill; dragging moves it under the finger; a pressed option dims until let go. */
+  .eg-sg { position: relative; isolation: isolate; }
+  .eg-sg button { position: relative; z-index: 1; }
+  .eg-sg-pill { position: absolute; left: 0; top: 0; z-index: 0; pointer-events: none; box-sizing: border-box;
+    transition: translate .5s cubic-bezier(.34, 1.3, .5, 1), width .5s cubic-bezier(.34, 1.3, .5, 1), height .3s ease,
+      scale .35s cubic-bezier(.34, 1.56, .64, 1), box-shadow .2s ease, background-color .2s ease; }
+  .eg-sg-pill.instant { transition: none; }
+  .eg-sg[data-sg="fill"] .eg-sg-pill { background: var(--btn); box-shadow: 0 1px 2px rgba(0,0,0,.18), 0 3px 10px color-mix(in srgb, var(--btn) 28%, transparent); }
+  .eg-sg[data-sg="thumb"] .eg-sg-pill { background: var(--panel); box-shadow: 0 1px 2px rgba(0,0,0,.16), 0 3px 8px rgba(0,0,0,.12), inset 0 1px 0 var(--glass-hi, transparent); }
+  .eg-sg[data-sg="chip"] .eg-sg-pill { background: var(--accent-soft); border: 1px solid var(--accent); }
+  .eg-sg.has-pill button[aria-pressed="true"], .eg-sg.has-pill button[aria-selected="true"] { background: transparent !important; border-color: transparent !important; box-shadow: none !important; }
+  /* the options keep still under the finger (the pill does the moving) */
+  .eg-sg button:active { scale: none; }
+  .eg-sg button { transition: color .2s ease, opacity .15s ease, border-color .18s ease, background-color .18s ease; }
+  .eg-sg button.eg-sg-down { opacity: .5; }
+  /* lifted: the pill grows a little and floats (pressed on the chosen option, or dragging) */
+  .eg-sg.eg-sg-lift .eg-sg-pill { scale: 1.06 1.1; box-shadow: 0 6px 18px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.14); }
+  .eg-sg.eg-sg-drag .eg-sg-pill { transition: width .22s ease, scale .3s cubic-bezier(.34, 1.56, .64, 1), box-shadow .2s ease, background-color .2s ease; }
+  .eg-sg[data-sg="fill"].eg-sg-drag .eg-sg-pill { background: color-mix(in srgb, var(--btn) 88%, transparent); }
+  .eg-sg.eg-sg-drag button[aria-pressed="true"], .eg-sg.eg-sg-drag button[aria-selected="true"] { color: var(--muted); }
+  .eg-sg[data-sg="fill"].eg-sg-drag button.eg-sg-over { color: #fff; }
+  .eg-sg[data-sg="thumb"].eg-sg-drag button.eg-sg-over, .eg-sg[data-sg="chip"].eg-sg-drag button.eg-sg-over { color: var(--fg); }
+  /* one-row switches are a touch surface sideways; the page still scrolls up and down over them */
+  .eg-sg.eg-sg-row { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+  .eg-sg.eg-sg-row button { -webkit-tap-highlight-color: transparent; }
 </style>
 </head>
 <body data-view="market">
@@ -1646,7 +1674,7 @@
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
 <script src="app.js?v=13"></script>
-<script src="edison.js?v=32"></script>
+<script src="edison.js?v=33"></script>
 <script src="pwa.js?v=1"></script>
 </body>
 </html>
