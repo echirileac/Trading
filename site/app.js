@@ -506,7 +506,7 @@
   function chartOpts() {
     return {
       autoSize: true,
-      layout: { background: { type: 'solid', color: rgba('--panel') }, textColor: rgba('--muted'), fontFamily: cssVar('--font') || 'sans-serif', fontSize: 11 },
+      layout: { background: { type: 'solid', color: 'transparent' }, textColor: rgba('--muted'), fontFamily: cssVar('--font') || 'sans-serif', fontSize: 11 },
       grid: { vertLines: { color: rgba('--grid') }, horzLines: { color: rgba('--grid') } },
       rightPriceScale: { borderColor: rgba('--line'), minimumWidth: 64 },
       timeScale: { borderColor: rgba('--line'), rightOffset: 3, minBarSpacing: 2 },

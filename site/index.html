@@ -1142,6 +1142,84 @@
   .app-hint p > b { color: var(--fg); font-size: 14px; font-weight: 600; }
   .app-hint svg[aria-label] { width: 15px; height: 15px; vertical-align: -2px; color: var(--accent-text); }
   .app-hint .btn { flex: none; border-color: transparent; }
+
+  /* ---------- Glass: a soft coloured light behind the page, every surface a frosted pane ----------
+     Cards, tiles and chips are see-through panes with a thin light edge on top. They are not blurred: the light behind
+     them is already soft, and a blur on every card would make scrolling heavy on phones. What floats over moving content
+     (top bar, tab bar, menus, Plan a trade, Add a market, the tour, stuck tab rows, the floating day switch, back to top,
+     dropdown lists) also blurs what is behind it. --panel stays solid because the charts and some text halos use it;
+     --panel2 (the inner blocks) turns see-through inside a pane so it keeps the same tint. */
+  :root {
+    --amb-a: rgba(157,100,245,.20); --amb-b: rgba(57,197,207,.07); --amb-c: rgba(122,162,255,.10);
+    --glass: rgba(28,28,40,.66); --glass-in: rgba(255,255,255,.045); --glass-line: rgba(255,255,255,.085);
+    --glass-hi: rgba(255,255,255,.07); --glass-sheen: rgba(255,255,255,.03);
+    --glass-float: rgba(30,30,44,.66); --glass-sheet: rgba(24,24,35,.86); --glass-solid: #171722;
+    --glass-blur: blur(20px) saturate(160%);
+  }
+  :root[data-theme="light"] {
+    --amb-a: rgba(107,63,214,.13); --amb-b: rgba(14,138,150,.08); --amb-c: rgba(47,98,216,.08);
+    --glass: rgba(255,255,255,.64); --glass-in: rgba(40,34,80,.05); --glass-line: rgba(110,104,140,.26);
+    --glass-hi: rgba(255,255,255,.85); --glass-sheen: rgba(255,255,255,.35);
+    --glass-float: rgba(255,255,255,.70); --glass-sheet: rgba(250,250,253,.86); --glass-solid: #F7F7FB;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      --amb-a: rgba(107,63,214,.13); --amb-b: rgba(14,138,150,.08); --amb-c: rgba(47,98,216,.08);
+      --glass: rgba(255,255,255,.64); --glass-in: rgba(40,34,80,.05); --glass-line: rgba(110,104,140,.26);
+      --glass-hi: rgba(255,255,255,.85); --glass-sheen: rgba(255,255,255,.35);
+      --glass-float: rgba(255,255,255,.70); --glass-sheet: rgba(250,250,253,.86); --glass-solid: #F7F7FB;
+    }
+  }
+  /* the light behind the glass: fixed, so it stays put while the page scrolls (html keeps the solid --bg under it) */
+  body { background: transparent; }
+  body::after { content: ''; position: fixed; z-index: -1; top: 0; left: 0; width: 100%; height: 100vh; height: 100lvh; pointer-events: none;
+    background: radial-gradient(70vmax 55vmax at 0% 0%, var(--amb-a), transparent 65%),
+                radial-gradient(55vmax 45vmax at 100% 38%, var(--amb-b), transparent 65%),
+                radial-gradient(65vmax 50vmax at 30% 100%, var(--amb-c), transparent 65%); }
+
+  /* panes */
+  .card, .eg-tile, .wl-card, .eg-disagree, .app-hint { --panel2: var(--glass-in);
+    background: linear-gradient(var(--glass-sheen), transparent 140px), var(--glass); box-shadow: inset 0 1px 0 var(--glass-hi); }
+  .card, .eg-tile, .wl-card { border-color: var(--glass-line); }
+  .card.eg-fc { border-color: var(--accent); background: radial-gradient(120% 140% at 0% 0%, var(--glow), transparent 55%), linear-gradient(var(--glass-sheen), transparent 140px), var(--glass); }
+  .eg-tile[aria-current="true"] { background: radial-gradient(120% 120% at 0% 0%, var(--glow), transparent 60%), linear-gradient(var(--glass-sheen), transparent 140px), var(--glass); }
+  .wl-card[aria-current="true"] { background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--glass); }
+  .eg-tile:hover, .wl-card:hover, .eg-tile[aria-current="true"], .wl-card[aria-current="true"], .card.eg-fc { border-color: var(--accent); }
+  @media (hover: hover) { .eg-tile:hover, .wl-card:hover { box-shadow: inset 0 1px 0 var(--glass-hi), 0 10px 28px rgba(20,19,28,.10); } }
+  .eg-panel > .card, .eg-drawer #rk-card { background: none; box-shadow: none; }
+
+  /* floating glass: blurs what is behind it */
+  .eg-bar, .eg-menu, .eg-tour, .search.open, .lock form, .eg-drawer, .eg-top, .pc-hz .seg, .eg-tabhead.stuck { --panel2: var(--glass-in); }
+  .eg-bar { background: var(--glass-float); border-color: var(--glass-line); box-shadow: inset 0 1px 0 var(--glass-hi), var(--bar-shadow); }
+  @media (min-width: 761px) { .eg-bar { -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); } } /* phones: none, it would trap the fixed tab bar */
+  .eg-menu, .eg-tour, .search.open, .lock form, .eg-drawer {
+    background: linear-gradient(var(--glass-sheen), transparent 140px), var(--glass-sheet);
+    -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+  .eg-menu, .search.open, .lock form { border-color: var(--glass-line); }
+  .eg-menu, .eg-tour, .search.open, .lock form { box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow); }
+  .eg-drawer-top { background: transparent; }
+  .eg-drawer-top.stuck { background: var(--glass-solid); } /* solid: a blur nested inside the blurred sheet is not reliable */
+  .eg-top { background: var(--glass-float); border-color: var(--glass-line); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: inset 0 1px 0 var(--glass-hi), var(--float); }
+  .pc-hz .seg { background: var(--glass-float); border-color: var(--glass-line); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); box-shadow: inset 0 1px 0 var(--glass-hi), var(--float); }
+  .eg-tabhead.stuck { background: var(--glass-sheet); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+  @media (max-width: 760px) {
+    .eg-bar { background: var(--glass); }
+    .eg-nav { background: var(--glass-float); border-color: var(--glass-line); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur);
+      box-shadow: inset 0 1px 0 var(--glass-hi), var(--float); }
+  }
+  @supports (appearance: base-select) {
+    @media (hover: hover) and (pointer: fine) {
+      ::picker(select) { background: var(--glass-sheet); border-color: var(--glass-line); -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+    }
+  }
+  /* no blur available, or the system asks for less transparency: solid surfaces as before */
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    :root:root:root { --glass-float: var(--panel); --glass-sheet: var(--panel); --glass-solid: var(--panel); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    :root:root:root { --glass: var(--panel); --glass-float: var(--panel); --glass-sheet: var(--panel); --glass-solid: var(--panel); --glass-sheen: transparent; }
+    body::after { display: none; }
+  }
 </style>
 </head>
 <body data-view="market">
@@ -1561,7 +1639,7 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=12"></script>
+<script src="app.js?v=13"></script>
 <script src="edison.js?v=32"></script>
 <script src="pwa.js?v=1"></script>
 </body>
