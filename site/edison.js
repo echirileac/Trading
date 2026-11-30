@@ -88,26 +88,28 @@
     narrowNav.addEventListener('change', () => compact(false));
   }
 
+  // ---------- haptic tick: Android vibrates; iPhone (Safari 18+): toggling a hidden switch gives a light tick ----------
+  let HAP = null;
+  function tick() {
+    try {
+      if (navigator.vibrate) { navigator.vibrate(8); return; }
+      if (!HAP) {
+        const box = document.createElement('div'); box.setAttribute('aria-hidden', 'true');
+        box.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
+        const inp = document.createElement('input'); inp.type = 'checkbox'; inp.id = 'eg-hap'; inp.tabIndex = -1; inp.setAttribute('switch', '');
+        inp.addEventListener('focus', () => inp.blur());
+        HAP = document.createElement('label'); HAP.htmlFor = 'eg-hap';
+        box.append(inp, HAP); document.body.append(box);
+      }
+      HAP.click();
+    } catch { /* no haptics: fine */ }
+  }
+
   // ---------- phones: press and hold the tab bar, slide to a tab, let go to open it (like the iOS tab bar) ----------
   // A quick tap works as before. Holding (or sliding sideways) lifts the selection pill, which follows the finger;
   // the tab under the finger lights up with a small haptic tick, and letting go opens it.
   {
     const nav = document.querySelector('.eg-nav');
-    let hap = null;
-    const tick = () => { // Android: vibrate; iPhone (Safari 18+): toggling a hidden switch gives a light tick
-      try {
-        if (navigator.vibrate) { navigator.vibrate(8); return; }
-        if (!hap) {
-          const box = document.createElement('div'); box.setAttribute('aria-hidden', 'true');
-          box.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
-          const inp = document.createElement('input'); inp.type = 'checkbox'; inp.id = 'eg-hap'; inp.tabIndex = -1; inp.setAttribute('switch', '');
-          inp.addEventListener('focus', () => inp.blur());
-          hap = document.createElement('label'); hap.htmlFor = 'eg-hap';
-          box.append(inp, hap); document.body.append(box);
-        }
-        hap.click();
-      } catch { /* no haptics: fine */ }
-    };
     const buttons = () => [...nav.querySelectorAll('button[data-go]')];
     const btnAt = (x) => { // nearest tab by x, so the finger may drift above or below the bar
       let best = null, d = Infinity;
@@ -164,6 +166,126 @@
     nav.addEventListener('pointercancel', (e) => { if (st && e.pointerId === st.id) end(false); });
     nav.addEventListener('click', (e) => { if (eatClick) { eatClick = false; e.stopPropagation(); e.preventDefault(); } }, true); // the drag already chose
     nav.addEventListener('contextmenu', (e) => { if (narrowNav.matches) e.preventDefault(); });
+  }
+
+  // ---------- every one-choice switch works like the tab bar, the iOS way ----------
+  // A selection pill springs to the chosen option (also when the buttons are redrawn, as the news and alert filters are).
+  // On a one-row switch: pressing the chosen option lifts the pill and dragging moves it under the finger; holding or
+  // sliding from any option does the same. Each option passed gives a haptic tick, and letting go picks the option under
+  // the pill. Pressing another option dims it until you let go; a plain tap still picks it as before. The indicator
+  // toggles (several can be on) are not one-choice switches and keep their own look.
+  {
+    const GROUPS = [['.seg', 'fill'], ['.eg-seg', 'fill'], ['.rk-pick', 'fill'], ['#pc-view', 'thumb'], ['#pc-tf', 'chip'], ['#filters', 'chip'], ['#eg-news-f', 'chip'], ['#eg-al-f', 'chip']];
+    const ON = 'button[aria-selected="true"], button[aria-pressed="true"]';
+    const btns = (g) => [...g.querySelectorAll('button')].filter((b) => b.offsetWidth);
+    const oneRow = (g) => { const b = btns(g); return b.length > 1 && b.every((x) => x.offsetTop === b[0].offsetTop); };
+    function place(g, instant) {
+      let pill = g._pill;
+      if (!pill) { pill = g._pill = document.createElement('span'); pill.className = 'eg-sg-pill'; pill.setAttribute('aria-hidden', 'true'); instant = true; }
+      if (pill.parentNode !== g) { g.prepend(pill); void getComputedStyle(pill).translate; } // put back after a redraw: glides on from where it was
+      g.classList.toggle('eg-sg-row', oneRow(g));
+      const b = g.querySelector(ON);
+      if (!b || !b.offsetWidth) { pill.hidden = true; g.classList.remove('has-pill'); return; }
+      if (pill.hidden) { pill.hidden = false; instant = true; }
+      g.classList.add('has-pill');
+      if (g._drag) return; // the finger moves it
+      instant = instant || calm.matches;
+      if (instant) pill.classList.add('instant');
+      pill.style.borderRadius = getComputedStyle(b).borderRadius;
+      pill.style.width = b.offsetWidth + 'px'; pill.style.height = b.offsetHeight + 'px';
+      pill.style.translate = `${b.offsetLeft}px ${b.offsetTop}px`;
+      if (instant) { void pill.offsetWidth; pill.classList.remove('instant'); }
+    }
+    const mo = new MutationObserver((list) => {
+      const todo = new Set();
+      for (const m of list) {
+        const g = m.target.closest && m.target.closest('.eg-sg');
+        if (!g) continue;
+        if (m.type === 'childList' && [...m.addedNodes, ...m.removedNodes].every((n) => n === g._pill)) continue;
+        todo.add(g);
+      }
+      todo.forEach((g) => place(g));
+    });
+    const ro = new ResizeObserver((es) => es.forEach((e) => { // shown, hidden or resized: jump into place (no glide)
+      const g = e.target, k = Math.round(e.contentRect.width) + 'x' + Math.round(e.contentRect.height);
+      if (g._size !== k) { g._size = k; place(g, true); }
+    }));
+
+    function bindDrag(g) {
+      let st = null, eat = false;
+      const nearest = (x) => {
+        let best = null, d = Infinity;
+        for (const b of btns(g)) { const r = b.getBoundingClientRect(), dd = Math.abs(x - (r.left + r.width / 2)); if (dd < d) { d = dd; best = b; } }
+        return best;
+      };
+      const follow = () => { // every frame while dragging: the pill sits under the finger and takes the size of the option below it
+        if (!st || !st.drag) return;
+        const pill = g._pill, list = btns(g), b = nearest(st.x);
+        if (pill && list.length) {
+          if (b && b !== st.over) { if (st.over) st.over.classList.remove('eg-sg-over'); st.over = b; b.classList.add('eg-sg-over'); tick(); }
+          if (b) { pill.style.width = b.offsetWidth + 'px'; pill.style.borderRadius = getComputedStyle(b).borderRadius; }
+          const w = b ? b.offsetWidth : pill.offsetWidth, r = g.getBoundingClientRect(), last = list[list.length - 1];
+          const x = Math.min(Math.max(st.x - r.left - g.clientLeft - w / 2, list[0].offsetLeft), last.offsetLeft + last.offsetWidth - w);
+          pill.style.translate = `${x}px ${list[0].offsetTop}px`;
+        }
+        st.raf = requestAnimationFrame(follow);
+      };
+      const startDrag = () => {
+        if (!st || st.drag) return;
+        clearTimeout(st.timer); st.drag = true; g._drag = true;
+        st.first.classList.remove('eg-sg-down');
+        st.over.classList.add('eg-sg-over');
+        g.classList.add('eg-sg-drag', 'eg-sg-lift');
+        try { g.setPointerCapture(st.id); } catch { /* fine */ }
+        follow();
+      };
+      const end = (commit) => {
+        if (!st) return;
+        const s = st; st = null; clearTimeout(s.timer); cancelAnimationFrame(s.raf);
+        s.first.classList.remove('eg-sg-down');
+        g.classList.remove('eg-sg-lift', 'eg-sg-drag');
+        if (!s.drag) return; // a plain tap: the normal click picks the option
+        g._drag = false;
+        g.querySelectorAll('.eg-sg-over').forEach((b) => b.classList.remove('eg-sg-over'));
+        const b = commit && s.over && s.over.isConnected ? s.over : null;
+        if (b && !b.matches(ON)) b.click(); // the option's own handler does the rest
+        eat = true; setTimeout(() => { eat = false; }, 450); // the browser's click after letting go: the drag already chose
+        place(g); // springs into the chosen option's slot
+      };
+      g.addEventListener('pointerdown', (e) => {
+        if (e.button !== 0 || st || !g.classList.contains('eg-sg-row') || !g.classList.contains('has-pill')) return;
+        const b = e.target.closest('button');
+        if (!b || !g.contains(b)) return;
+        const thumb = b.matches(ON);
+        st = { id: e.pointerId, x: e.clientX, y: e.clientY, drag: false, thumb, first: b, over: b, raf: 0, timer: setTimeout(startDrag, 260) };
+        if (thumb) g.classList.add('eg-sg-lift'); else b.classList.add('eg-sg-down');
+      });
+      g.addEventListener('pointermove', (e) => {
+        if (!st || e.pointerId !== st.id) return;
+        if (!st.drag) {
+          const dx = Math.abs(e.clientX - st.x), dy = Math.abs(e.clientY - st.y);
+          if (dx > (st.thumb ? 4 : 10) && dx > dy) { st.x = e.clientX; startDrag(); } else if (dy > 12) end(false);
+          return;
+        }
+        st.x = e.clientX;
+      });
+      g.addEventListener('pointerup', (e) => { if (st && e.pointerId === st.id) end(true); });
+      g.addEventListener('pointercancel', (e) => { if (st && e.pointerId === st.id) end(false); });
+      g.addEventListener('lostpointercapture', (e) => { if (st && st.drag && e.pointerId === st.id) end(true); });
+      g.addEventListener('click', (e) => { if (eat) { eat = false; e.stopPropagation(); e.preventDefault(); } }, true);
+      g.addEventListener('contextmenu', (e) => { if (st) e.preventDefault(); });
+    }
+
+    const enhance = (g, kind) => {
+      if (g._sg) return;
+      g._sg = true; g.classList.add('eg-sg'); g.dataset.sg = kind;
+      mo.observe(g, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-pressed', 'aria-selected'] });
+      ro.observe(g); bindDrag(g); place(g, true);
+    };
+    GROUPS.forEach(([sel, kind]) => document.querySelectorAll(sel).forEach((g) => enhance(g, kind)));
+    const all = () => document.querySelectorAll('.eg-sg').forEach((g) => place(g, true));
+    { let t; window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(all, 80); }); }
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(all);
   }
 
   // ---------- back to top: shown once the page has scrolled more than one screen ----------
