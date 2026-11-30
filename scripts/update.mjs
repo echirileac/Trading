@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { pbkdf2Sync, createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import * as MTF from './mtf.mjs';
+import * as LEARN from './learn.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'site', 'data', 'latest.json');
@@ -781,15 +782,17 @@ function buildForecast(px, news, now, opts = { calendar: 'ng' }) {
   const horizons = {};
   for (const h of [1, 3, 5]) {
     const mu = driftPerDay * h, sd = sigma * Math.sqrt(h);
+    const zz = opts.z?.[h] || LEARN.Z_STD, z68 = zz.z68, z90 = zz.z90; // self-tuned widths when they have earned it (see scripts/learn.mjs)
     const target = targetClose(now, h, opts.calendar, opts.category, opts.hol);
     horizons[h] = {
       days: h,
       targetDate: target.toISOString().slice(0, 10),
       center: rd(last * Math.exp(mu)),
       changePct: round(100 * (Math.exp(mu) - 1), 2),
-      lo68: rd(last * Math.exp(mu - sd)), hi68: rd(last * Math.exp(mu + sd)),
-      lo90: rd(last * Math.exp(mu - Z90 * sd)), hi90: rd(last * Math.exp(mu + Z90 * sd)),
-      pUp: round(normCdf(mu / sd), 3)
+      lo68: rd(last * Math.exp(mu - z68 * sd)), hi68: rd(last * Math.exp(mu + z68 * sd)),
+      lo90: rd(last * Math.exp(mu - z90 * sd)), hi90: rd(last * Math.exp(mu + z90 * sd)),
+      pUp: round(normCdf(mu / sd), 3),
+      sd: round(sd, 6), z68, z90, tuned: !!opts.z?.[h]
     };
   }
   const bias = score > 0.15 ? 'Bullish lean' : score < -0.15 ? 'Bearish lean' : 'Neutral';
@@ -1110,14 +1113,56 @@ function backtest(px, opts) {
     for (const h of [1, 3, 5]) {
       if (t + h >= closes.length) continue;
       const mu = score * DRIFT_K * k.sigma * h, sd = k.sigma * Math.sqrt(h);
-      done.push({ h, t, p0, c: p0 * Math.exp(mu), lo68: p0 * Math.exp(mu - sd), hi68: p0 * Math.exp(mu + sd), lo90: p0 * Math.exp(mu - Z90 * sd), hi90: p0 * Math.exp(mu + Z90 * sd), actual: closes[t + h], sig: { trend: k.trendSig, momentum: k.momSig, rsi: k.rsiSig, mtf } });
+      done.push({ h, t, p0, sd, c: p0 * Math.exp(mu), lo68: p0 * Math.exp(mu - sd), hi68: p0 * Math.exp(mu + sd), lo90: p0 * Math.exp(mu - Z90 * sd), hi90: p0 * Math.exp(mu + Z90 * sd), actual: closes[t + h], sig: { trend: k.trendSig, momentum: k.momSig, rsi: k.rsiSig, mtf } });
     }
   }
   const sessions = Math.max(0, closes.length - 1 - START);
   // the last 40 forecasts per horizon for the page's timeline: [date made, p0, centre, lo68, hi68, lo90, hi90, actual]
   const r6 = (v) => round(v, 6);
   const pts = Object.fromEntries([1, 3, 5].map((h) => [h, done.filter((x) => x.h === h).slice(-40).map((x) => [ymd(bars[x.t].t), r6(x.p0), r6(x.c), r6(x.lo68), r6(x.hi68), r6(x.lo90), r6(x.hi90), r6(x.actual)])]));
-  return { sessions, from: sessions ? ymd(bars[START].t) : null, to: sessions ? ymd(bars.at(-1).t) : null, ...trackStats(done), pts };
+  const res = { sessions, from: sessions ? ymd(bars[START].t) : null, to: sessions ? ymd(bars.at(-1).t) : null, ...trackStats(done), pts };
+  return { res, done, dates: bars.map((b) => ymd(b.t)) };
+}
+
+// ---------- self-tuning ranges (scripts/learn.mjs) ----------
+// Learns the width of the 68% and 90% ranges per market and horizon from the replayed year and the live log, in shadow,
+// and publishes the learned widths only after they score better on forecasts they had not seen (replay, then live).
+// Repo variables: LEARN_RANGES=off turns it off (standard widths, nothing learned); LEARN_LIVE_MIN (default 15) live
+// scored forecasts per horizon before a take-over.
+const LEARN_MODE = String(process.env.LEARN_RANGES || 'on').trim().toLowerCase();
+const LEARN_LIVE_MIN = (() => { const n = Number(process.env.LEARN_LIVE_MIN); return isFinite(n) && n >= 5 ? Math.round(n) : LEARN.LIVE_MIN; })();
+function learnRanges(m, bt, log, prev, now) {
+  if (LEARN_MODE === 'off' || !bt?.done?.length) return null;
+  const kOf = new Map(bt.dates.map((d, i) => [d, i])), last = bt.dates.length;
+  const z = {}, zl = {}, out = { liveMin: LEARN_LIVE_MIN, halfLife: LEARN.HALF_LIFE, limits: LEARN.LIMITS, h: {} };
+  for (const h of [1, 3, 5]) {
+    const replay = bt.done.filter((x) => x.h === h && x.actual > 0 && x.c > 0 && x.sd > 0)
+      .map((x) => ({ d0: bt.dates[x.t], k: x.t, kt: x.t + h, y: Math.log(x.actual / x.c), sd: x.sd }));
+    const live = (log?.done || []).filter((f) => f.h === h && f.actual > 0 && f.c > 0 && kOf.has(f.d0) && kOf.has(f.actualDate))
+      .map((f) => {
+        const sd = f.sd > 0 ? f.sd : f.hi68 > f.c ? Math.log(f.hi68 / f.c) / (f.zp?.[0] || 1) : null; // older entries: standard widths
+        return { d0: f.d0, k: kOf.get(f.d0), kt: kOf.get(f.actualDate), y: Math.log(f.actual / f.c), sd, zl: f.zl ? { z68: f.zl[0], z90: f.zl[1] } : null };
+      }).filter((e) => e.sd > 0);
+    // one forecast per session: the live one replaces the replayed one for the same day
+    const byDay = new Map(replay.map((e) => [e.d0, e])); live.forEach((e) => byDay.set(e.d0, e));
+    const all = [...byDay.values()].sort((a, b) => a.k - b.k);
+    // replay evidence: walk-forward over the replayed year only (no news, so it is the cleanest test of width)
+    const wf = LEARN.compare(LEARN.walkForward(replay).slice(-250));
+    // live evidence: the widths it had learned when each logged forecast was made (stored since this feature, else rebuilt
+    // from what was known on that day)
+    const liveRows = live.map((e) => ({ ...e, zl: e.zl || LEARN.learnZ(all.filter((p) => p.kt <= e.k).map((p) => ({ u: Math.abs(p.y) / p.sd, k: p.k })), e.k) }));
+    const lv = LEARN.compare(liveRows);
+    const cur = LEARN.learnZ(all.map((p) => ({ u: Math.abs(p.y) / p.sd, k: p.k })), last);
+    const was = prev?.learn?.h?.[h]?.decision;
+    const dec = LEARN.decide(wf, lv, was, LEARN_LIVE_MIN);
+    if (dec.use && !dec.since) dec.since = ymd(now);
+    zl[h] = { z68: cur.z68, z90: cur.z90 };
+    if (dec.use) z[h] = zl[h];
+    out.h[h] = { z68: cur.z68, z90: cur.z90, n: cur.n, decision: dec, replay: wf, live: lv };
+    console.log(`learn::${m.id} ${h}d widths x${cur.z68} / ${cur.z90} (standard 1 / ${LEARN.Z_STD.z90}); replay ${wf.n} gain ${wf.gain == null ? '-' : (100 * wf.gain).toFixed(1) + '%'}; live ${lv.n}/${LEARN_LIVE_MIN} gain ${lv.gain == null ? '-' : (100 * lv.gain).toFixed(1) + '%'}; ${dec.use ? 'IN USE' : 'shadow'} (${dec.why})`);
+    if (was && !!was.use !== !!dec.use) console.log(`::notice title=Self-tuning ranges ${m.id} ${h}d::${dec.use ? 'learned widths now in use' : 'back to standard widths'} (${dec.why})`);
+  }
+  return { z, zl, out };
 }
 async function loadTrack(id, prev, now) {
   const empty = () => ({ id, since: null, open: [], done: [] });
@@ -1150,7 +1195,7 @@ async function carryForward(id, prev, now) {
   return log;
 }
 async function trackRecord(m, px, fc, out, prev, log, now, opts) {
-  const bt = backtest(px, opts);
+  const bt = (opts.bt || backtest(px, opts)).res;
   if (!log) {
     out.track = prev?.track ? { ...prev.track, backtest: bt } : { since: null, live: trackStats([]), backtest: bt, open: [], recent: [] };
     return;
@@ -1172,6 +1217,7 @@ async function trackRecord(m, px, fc, out, prev, log, now, opts) {
       const z = fc.horizons[h];
       log.open.push({ h, d0, made: new Date(now).toISOString(), target: ymd(nextSessions(Date.parse(d0 + 'T12:00:00Z'), h, opts.calendar === 'daily', opts.hol)),
         p0: round(px.last, 6), c: z.center, lo68: z.lo68, hi68: z.hi68, lo90: z.lo90, hi90: z.hi90, pUp: z.pUp, score: fc.score,
+        sd: z.sd, zp: [z.z68 ?? 1, z.z90 ?? Z90], ...(opts.learn?.zl?.[h] ? { zl: [opts.learn.zl[h].z68, opts.learn.zl[h].z90] } : {}), // widths published and learned
         sig: Object.fromEntries(fc.signals.map((s) => [s.id, s.value])) }); // kept so each signal, news included, can be scored later
     }
     if (!log.since) log.since = d0;
@@ -1207,7 +1253,7 @@ function thinIntraday(rows, now) {
   return out;
 }
 const pctOf = (w) => `${Math.round(w * 1000) / 10}%`;
-const METHOD = 'Ranges = live price x exp(drift x days +/- z x daily volatility x sqrt(days)); volatility blends 20- and 60-session realised volatility; drift = weighted signal score x 0.25 x daily volatility. 68% band z=1, 90% band z=1.75 (wider than the textbook 1.645, which covered only 87-89% of closes in the backtest). Signals: news sentiment from trusted outlets (' + pctOf(W.news) + '), trend vs 20-day average (' + pctOf(W.trend) + '), 5-day momentum (' + pctOf(W.momentum) + '), RSI mean reversion (' + pctOf(W.rsi) + ')' + (W.mtf ? ', the 15-minute, 1-hour and daily charts read together (' + pctOf(W.mtf) + ')' : '') + '. Each horizon targets the daily close that many sessions ahead (the first one is the next close at least 6 hours away). Volatility has a floor per asset class (0.25% a day for currencies up to 1.2% for energy and crypto). The higher/lower split is a model lean, not a calibrated probability: by construction it stays between 40% and 60% at 1 day and between 29% and 71% at 5 days.' + (W.mtf ? ' The timeframe share applies once the charts have enough bars; until then the other signals keep their full weights.' : ' The 15-minute, 1-hour and daily charts are also read together (trend, momentum, classic patterns); that reading is shown and scored like the other signals but does not move the forecast yet.');
+const METHOD = 'Ranges = live price x exp(drift x days +/- z x daily volatility x sqrt(days)); volatility blends 20- and 60-session realised volatility; drift = weighted signal score x 0.25 x daily volatility. 68% band z=1, 90% band z=1.75 (wider than the textbook 1.645, which covered only 87-89% of closes in the backtest). Self-tuning ranges: per market and horizon, the 68th and 90th percentiles of past misses (in volatility units, newer forecasts weighted more with a ' + LEARN.HALF_LIFE + '-session half-life, pulled toward z=1 and 1.75 while evidence is thin, limited to z ' + LEARN.LIMITS.z68.join('-') + ' and ' + LEARN.LIMITS.z90.join('-') + ') give learned widths. They run in shadow and replace the standard widths only after scoring better on forecasts they had not seen, first in a walk-forward replay of the past year, then on at least ' + LEARN_LIVE_MIN + ' live forecasts (interval score: width plus a penalty for each close outside); they step back if the evidence turns. Signals: news sentiment from trusted outlets (' + pctOf(W.news) + '), trend vs 20-day average (' + pctOf(W.trend) + '), 5-day momentum (' + pctOf(W.momentum) + '), RSI mean reversion (' + pctOf(W.rsi) + ')' + (W.mtf ? ', the 15-minute, 1-hour and daily charts read together (' + pctOf(W.mtf) + ')' : '') + '. Each horizon targets the daily close that many sessions ahead (the first one is the next close at least 6 hours away). Volatility has a floor per asset class (0.25% a day for currencies up to 1.2% for energy and crypto). The higher/lower split is a model lean, not a calibrated probability: by construction it stays between 40% and 60% at 1 day and between 29% and 71% at 5 days.' + (W.mtf ? ' The timeframe share applies once the charts have enough bars; until then the other signals keep their full weights.' : ' The 15-minute, 1-hour and daily charts are also read together (trend, momentum, classic patterns); that reading is shown and scored like the other signals but does not move the forecast yet.');
 
 async function loadPrev(base, rel, now) {
   if (base && !OFFLINE) { try { const j = unseal(await get(`${base}data/${rel}?t=${now}`, { type: 'json', retries: 0 })); if (j?.price) return j; } catch { /* none */ } }
@@ -1820,10 +1866,11 @@ async function buildNatgas(base, now) {
   const news = await loadNews(prev, now, GAS_PROFILE);
   await aiScoreNews(NATGAS, news, prev?.news, now);
   const tf = mtfFor(NATGAS, px, prev, log, now);
-  const fc = buildForecast(px, news, now, { calendar: 'ng', category: 'energy', hol: holKind(NATGAS), mtf: tf.signal });
+  const bt = backtest(px, { category: 'energy' }), L = learnRanges(NATGAS, bt, log, prev, now);
+  const fc = buildForecast(px, news, now, { calendar: 'ng', category: 'energy', hol: holKind(NATGAS), mtf: tf.signal, z: L?.z });
   const out = packOutput(NATGAS, px, news, fc, now, marketStatus(new Date(now)));
-  out.mtf = tf.out;
-  await trackRecord(NATGAS, px, fc, out, prev, log, now, { calendar: 'ng', category: 'energy', hol: holKind(NATGAS) });
+  out.mtf = tf.out; out.learn = L?.out;
+  await trackRecord(NATGAS, px, fc, out, prev, log, now, { calendar: 'ng', category: 'energy', hol: holKind(NATGAS), bt, learn: L });
   await attachEvents(NATGAS, out, prev, now);
   out.ai = await aiFor(NATGAS, out, prev?.ai, now);
   out.alerts = alertsFor(NATGAS, out, prev, now);
@@ -1842,10 +1889,11 @@ async function buildCnbcFutures(m, base, now, plan) {
   plan.readsLeft = Math.max(0, plan.readsLeft - (news.reused ? 0 : prof.maxReads));
   await aiScoreNews(m, news, prev?.news, now);
   const tf = mtfFor(m, px, prev, log, now);
-  const fc = buildForecast(px, news, now, { calendar: 'ng', category: m.category, hol: holKind(m), mtf: tf.signal });
+  const bt = backtest(px, { category: m.category }), L = learnRanges(m, bt, log, prev, now);
+  const fc = buildForecast(px, news, now, { calendar: 'ng', category: m.category, hol: holKind(m), mtf: tf.signal, z: L?.z });
   const out = packOutput(m, px, news, fc, now, marketStatus(new Date(now)));
-  out.mtf = tf.out;
-  await trackRecord(m, px, fc, out, prev, log, now, { calendar: 'ng', category: m.category, hol: holKind(m) });
+  out.mtf = tf.out; out.learn = L?.out;
+  await trackRecord(m, px, fc, out, prev, log, now, { calendar: 'ng', category: m.category, hol: holKind(m), bt, learn: L });
   await attachEvents(m, out, prev, now);
   out.ai = await aiFor(m, out, prev?.ai, now);
   out.alerts = alertsFor(m, out, prev, now);
@@ -1940,10 +1988,11 @@ async function buildTwelveData(m, prev, now, plan) {
   plan.readsLeft = Math.max(0, plan.readsLeft - (news.reused ? 0 : prof.maxReads));
   await aiScoreNews(m, news, prev?.news, now);
   const tf = mtfFor(m, px, prev, log, now, { formingDay: market === 'open' }); // after the close today's daily bar is complete and its patterns count
-  const fc = buildForecast(px, news, now, { category: m.category, hol: holKind(m), calendar: m.category === 'crypto' ? 'daily' : 'weekday', today: daily.at(-1) ? new Date(daily.at(-1).t).toISOString().slice(0, 10) : todayUTC, mtf: tf.signal });
+  const bt = backtest(px, { category: m.category }), L = learnRanges(m, bt, log, prev, now);
+  const fc = buildForecast(px, news, now, { category: m.category, hol: holKind(m), calendar: m.category === 'crypto' ? 'daily' : 'weekday', today: daily.at(-1) ? new Date(daily.at(-1).t).toISOString().slice(0, 10) : todayUTC, mtf: tf.signal, z: L?.z });
   const out = packOutput({ ...m, provider: 'twelvedata' }, px, news, fc, now, market, { meta: { historyDate }, price: { quotedAt: quotedAt ? new Date(quotedAt).toISOString() : null, c15: c15 ? packC15(c15, last >= 20 ? 3 : 6) : undefined } });
-  out.mtf = tf.out;
-  await trackRecord(m, px, fc, out, prev, log, now, { calendar: m.category === 'crypto' ? 'daily' : 'weekday', category: m.category, hol: holKind(m) });
+  out.mtf = tf.out; out.learn = L?.out;
+  await trackRecord(m, px, fc, out, prev, log, now, { calendar: m.category === 'crypto' ? 'daily' : 'weekday', category: m.category, hol: holKind(m), bt, learn: L });
   await attachEvents(m, out, prev, now);
   return { out };
 }

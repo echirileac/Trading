@@ -382,6 +382,10 @@
     $('p-up').textContent = `${Math.round(100 * h.pUp)}% higher`;
     $('r68').textContent = `${usd(h.lo68, 2)} – ${usd(h.hi68, 2)}`;
     $('r90').textContent = `${usd(h.lo90, 2)} – ${usd(h.hi90, 2)}`;
+    { // self-tuning ranges: say when the published widths are the learned ones
+      const t = $('r-tuned'); t.hidden = !h.tuned;
+      if (h.tuned) { const pct = (z, s0) => { const v = Math.round(100 * (z / s0 - 1)); return `${v < 0 ? '−' : '+'}${Math.abs(v)}%`; }; t.replaceChildren(el('b', {}, 'Self-tuned widths'), document.createTextNode(` · likely range ${pct(h.z68, 1)}, wide range ${pct(h.z90, 1.75)} vs standard, learned from past closes (see Method)`)); }
+    }
     drawFcTimeframes(f);
     drawEvents(h);
 
