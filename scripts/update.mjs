@@ -704,14 +704,28 @@ async function loadNews(prev, now, prof = GAS_PROFILE) {
 }
 
 // ---------- signals + forecast ----------
-function rsi(closes, n = 14) {
-  // Wilder's smoothing: the same formula as the chart's RSI panel and the analyst note
-  if (closes.length <= n) return null;
+// RSI after every close (null until there are n changes). Wilder's smoothing: the same formula as the chart's RSI panel
+// and the analyst note.
+function rsiSeries(closes, n = 14) {
+  const out = new Array(closes.length).fill(null);
+  if (closes.length <= n) return out;
   let g = 0, l = 0;
+  const val = () => (l === 0 ? 100 : 100 - 100 / (1 + g / l));
   for (let i = 1; i <= n; i++) { const d = closes[i] - closes[i - 1]; if (d > 0) g += d; else l -= d; }
-  g /= n; l /= n;
-  for (let i = n + 1; i < closes.length; i++) { const d = closes[i] - closes[i - 1]; g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n; }
-  return l === 0 ? 100 : 100 - 100 / (1 + g / l);
+  g /= n; l /= n; out[n] = val();
+  for (let i = n + 1; i < closes.length; i++) { const d = closes[i] - closes[i - 1]; g = (g * (n - 1) + Math.max(d, 0)) / n; l = (l * (n - 1) + Math.max(-d, 0)) / n; out[i] = val(); }
+  return out;
+}
+function rsi(closes, n = 14) { return closes.length <= n ? null : rsiSeries(closes, n).at(-1); }
+// RSI counts only outside its neutral zone (30-70). Tested on 25+ years of daily gas, Brent and WTI prices (1 Dec 2026,
+// project doc claude/rsi-study.md): inside the zone the next days showed no direction in any of them, so a mid-range RSI
+// gives 0 on purpose. Beyond it the signal grows to full strength 15 points further out (15 / 85).
+const RSI_LO = 30, RSI_HI = 70, RSI_RAMP = 15;
+const rsiSignal = (r) => (r == null ? 0 : r < RSI_LO ? clamp((RSI_LO - r) / RSI_RAMP, 0, 1) : r > RSI_HI ? -clamp((r - RSI_HI) / RSI_RAMP, 0, 1) : 0);
+// How often RSI left the neutral zone over the last `days` closes (the page shows it next to today's reading)
+function rsiZoneDays(series, days = 250) {
+  const rs = rsiSeries(series, 14).slice(-days).filter((x) => x != null);
+  return { n: rs.length, above: rs.filter((x) => x > RSI_HI).length, below: rs.filter((x) => x < RSI_LO).length };
 }
 // Lowest daily volatility the model will assume, per asset class. One floor for everything (1.2%) made
 // the ranges of calm markets (currencies, indices) about twice too wide.
@@ -742,8 +756,21 @@ function techCore(series, category) {
   const ret5 = series.length > 5 ? Math.log(last / series.at(-6)) : 0;
   const trendSig = s20 ? Math.tanh((last / s20 - 1) / (sigma * Math.sqrt(5))) : 0;
   const momSig = Math.tanh(ret5 / (sigma * Math.sqrt(5)));
-  const rsiSig = r == null ? 0 : r < 30 ? clamp((30 - r) / 15, 0, 1) : r > 70 ? -clamp((r - 70) / 15, 0, 1) : 0;
+  const rsiSig = rsiSignal(r);
   return { sigma, s20, s50, s200, r, ret5, trendSig, momSig, rsiSig };
+}
+
+// Plain-words line under the RSI signal: where today's reading sits against the neutral zone, and how often it left it.
+function rsiDetail(r, zone) {
+  if (r == null) return 'Not enough history';
+  // one decimal next to a zone edge: 69.6 must not read as "RSI 70 is inside the zone"
+  const R = [RSI_LO, RSI_HI].includes(Math.round(r)) ? r.toFixed(1) : Math.round(r), full = (x) => (x ? ' at full strength' : '');
+  const now = r > RSI_HI ? `RSI ${R} is overbought (above ${RSI_HI}), so it leans down${full(r >= RSI_HI + RSI_RAMP) || `; full strength at ${RSI_HI + RSI_RAMP}`}.`
+    : r < RSI_LO ? `RSI ${R} is oversold (below ${RSI_LO}), so it leans up${full(r <= RSI_LO - RSI_RAMP) || `; full strength at ${RSI_LO - RSI_RAMP}`}.`
+    : `RSI ${R} is inside the ${RSI_LO}-${RSI_HI} neutral zone, so it adds nothing today: in a 25-year test of gas and oil prices, RSI showed no direction there.`;
+  if (!zone || zone.n < 20) return now;
+  const out = zone.above + zone.below;
+  return `${now} Beyond ${RSI_LO} or ${RSI_HI} it counted on ${out ? `${out} of the last ${zone.n} sessions (${zone.above} above ${RSI_HI}, ${zone.below} below ${RSI_LO})` : `none of the last ${zone.n} sessions`}.`;
 }
 
 function buildForecast(px, news, now, opts = { calendar: 'ng' }) {
@@ -755,6 +782,7 @@ function buildForecast(px, news, now, opts = { calendar: 'ng' }) {
   if (lastDay >= today) series[series.length - 1] = px.last; else series.push(px.last);
   const last = px.last;
   const { sigma, s20, s50, s200, r, ret5, trendSig, momSig, rsiSig } = techCore(series, opts.category);
+  const zone = r == null ? null : rsiZoneDays(series);
 
   // News sentiment: recency-weighted (half-life ~ 18h), trusted headlines from the last 72h
   const recentAll = (news.items || []).filter((n) => now - Date.parse(n.publishedAt) < 72 * 36e5);
@@ -772,7 +800,7 @@ function buildForecast(px, news, now, opts = { calendar: 'ng' }) {
     { id: 'news', name: 'News sentiment', weight: Wf.news, value: newsSig, detail: `${recent.length} trusted stories in the last 72h (${recent.filter((n) => n.read && ['full', 'partial'].includes(n.read.status)).length} read in full or in part, ${recent.filter((n) => n.read && n.read.status === 'summary').length} paywalled summaries${nAi ? `, ${nAi} scored by AI` : ''}${offTopic ? `; ${offTopic} set aside as not about this market` : ''}), recency-weighted score ${newsRaw.toFixed(2)}` },
     { id: 'trend', name: 'Trend vs 20-day average', weight: Wf.trend, value: trendSig, detail: s20 ? `Price ${(100 * (last / s20 - 1)).toFixed(1)}% vs 20-day average $${s20.toFixed(3)}` : 'Not enough history' },
     { id: 'momentum', name: '5-day momentum', weight: Wf.momentum, value: momSig, detail: `${(100 * (Math.exp(ret5) - 1)).toFixed(1)}% over 5 sessions` },
-    { id: 'rsi', name: 'Overbought / oversold (RSI 14)', weight: Wf.rsi, value: rsiSig, detail: r == null ? 'Not enough history' : `RSI ${r.toFixed(0)} (below 30 oversold, above 70 overbought)` },
+    { id: 'rsi', name: 'Overbought / oversold (RSI 14)', weight: Wf.rsi, value: rsiSig, detail: rsiDetail(r, zone), ...(r == null ? {} : { gauge: { v: round(r, 1), lo: RSI_LO, hi: RSI_HI, ramp: RSI_RAMP, zone } }) },
     ...(opts.mtf ? [{ id: 'mtf', name: 'Timeframes together (15 min, 1 hour, 1 day)', weight: Wf.mtf, value: opts.mtf.value, detail: opts.mtf.detail }] : [])
   ].map((s) => ({ ...s, value: round(s.value, 3), contribution: round(s.value * s.weight, 3) }));
   const score = clamp(signals.reduce((t, s) => t + s.value * s.weight, 0), -1, 1);
