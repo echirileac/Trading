@@ -68,24 +68,45 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => movePill(true));
 
   // ---------- phones: the bottom tab bar is always shown; it shrinks while scrolling down, grows while scrolling up ----------
-  // The script only decides compact / full (after 24 px down or 12 px up, so small wobbles do nothing); the resize
-  // itself is a CSS transition. Full size near the top, at the end of the page and while it has keyboard focus.
+  // The top bar follows the same gesture: it slides out of sight while scrolling down and comes back while scrolling up.
+  // The script only decides compact / full and hidden / shown (after 24 px down or 12 px up, so small wobbles do nothing);
+  // the movement itself is a CSS transition. Both are full near the top and at the end of the page; the tab bar also while
+  // it has focus, the top bar while a keyboard user is in it.
+  let barHoldUntil = 0; // a scroll the page makes itself (a tab tapped while the tab row is stuck) does not bring the top bar back
   {
-    const nav = document.querySelector('.eg-nav');
+    const nav = document.querySelector('.eg-nav'), bar = document.querySelector('.eg-bar');
     let lastY = window.scrollY, acc = 0, ticking = false;
     const compact = (on) => document.body.classList.toggle('eg-nav-compact', on);
+    const hideBar = (on) => {
+      if (!bar || document.body.classList.contains('eg-bar-hide') === on) return;
+      document.body.classList.toggle('eg-bar-hide', on);
+      document.dispatchEvent(new Event('eg:bar')); // the sticky tab row and day switches move with it
+    };
+    const keysInBar = () => { // keyboard focus on a top bar control (not a tab, and not a tap that left focus behind)
+      const a = document.activeElement;
+      if (!bar || !bar.contains(a) || (nav && nav.contains(a))) return false;
+      try { return a.matches(':focus-visible'); } catch { return true; }
+    };
     const update = () => {
       ticking = false;
       const y = window.scrollY, dy = y - lastY; lastY = y;
       const atEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 4;
-      if (!narrowNav.matches || y < 60 || atEnd || (nav && nav.contains(document.activeElement))) { acc = 0; compact(false); return; }
+      if (!narrowNav.matches || y < 60 || atEnd) { acc = 0; compact(false); hideBar(false); return; }
       if (!dy) return;
       if (Math.sign(dy) !== Math.sign(acc)) acc = 0; // direction changed: start counting again
       acc += dy;
-      if (acc > 24) compact(true); else if (acc < -12) compact(false);
+      const held = performance.now() < barHoldUntil;
+      if (acc > 24) { compact(!(nav && nav.contains(document.activeElement))); if (!keysInBar()) hideBar(true); }
+      else if (acc < -12) { compact(false); if (!held) hideBar(false); }
     };
     window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
-    narrowNav.addEventListener('change', () => compact(false));
+    narrowNav.addEventListener('change', () => { compact(false); hideBar(false); });
+    if (bar) {
+      bar.addEventListener('focusin', () => { if (keysInBar()) hideBar(false); });
+      const setH = () => document.documentElement.style.setProperty('--eg-bar-h', bar.offsetHeight + 'px');
+      setH();
+      if (window.ResizeObserver) new ResizeObserver(setH).observe(bar); else window.addEventListener('resize', setH);
+    }
   }
 
   // ---------- haptic tick: Android vibrates; iPhone (Safari 18+): toggling a hidden switch gives a light tick ----------
@@ -471,13 +492,15 @@
   }
   function tabHeadToTop() {
     const d = TAB_SENTRY.getBoundingClientRect().top - 8 - stickTop();
-    if (d < 0) window.scrollTo({ top: window.scrollY + d, behavior: 'auto' });
+    if (d < 0) { barHoldUntil = performance.now() + 400; window.scrollTo({ top: window.scrollY + d, behavior: 'auto' }); }
   }
   if (TAB_HEAD) {
     const bar = document.querySelector('.eg-bar');
-    const setStick = () => { // the top bar's bottom edge plus a small gap when it is sticky, else 0
-      const sticky = bar && getComputedStyle(bar).position === 'sticky';
-      const v = sticky ? Math.round((parseFloat(getComputedStyle(bar).top) || 0) + bar.offsetHeight + 8) : 0;
+    const setStick = () => { // the top bar's bottom edge plus a small gap while it is stuck and shown, else 0
+      // (the safe-area inset is added in the CSS, so it is left out here: --eg-bar-top is the bar's gap without it)
+      const cs = bar && getComputedStyle(bar);
+      const shown = cs && cs.position === 'sticky' && !document.body.classList.contains('eg-bar-hide');
+      const v = shown ? Math.round((parseFloat(cs.getPropertyValue('--eg-bar-top')) || 0) + bar.offsetHeight + 8) : 0;
       document.documentElement.style.setProperty('--eg-stick', v + 'px');
     };
     let ticking = false;
@@ -487,6 +510,7 @@
     window.addEventListener('scroll', soon, { passive: true });
     window.addEventListener('resize', () => { setStick(); soon(); });
     if (bar && window.ResizeObserver) new ResizeObserver(() => { setStick(); soon(); }).observe(bar);
+    document.addEventListener('eg:bar', () => { setStick(); soon(); setTimeout(soon, 420); }); // again once the slide has ended
   }
 
   // ---------- chart card: floating 1 / 3 / 5 day switch ----------
