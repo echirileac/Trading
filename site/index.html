@@ -1142,7 +1142,8 @@
      inset is 0, so nothing changes there. */
   .wrap { padding-top: calc(16px + env(safe-area-inset-top, 0px)); }
   .lock { padding-top: calc(24px + env(safe-area-inset-top, 0px)); }
-  .eg-bar { top: calc(10px + env(safe-area-inset-top, 0px)); }
+  :root { --eg-bar-top: 10px; } /* the top bar's gap to the top edge when stuck; edison.js reads it for --eg-stick */
+  .eg-bar { top: calc(var(--eg-bar-top) + env(safe-area-inset-top, 0px)); }
   @media (min-width: 761px) {
     .search.open { top: calc(84px + env(safe-area-inset-top, 0px)); }
     .eg-drawer { margin-top: env(safe-area-inset-top, 0px); } /* iPad app: the trade planner starts below the clock */
@@ -1268,6 +1269,25 @@
   /* one-row switches are a touch surface sideways; the page still scrolls up and down over them */
   .eg-sg.eg-sg-row { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   .eg-sg.eg-sg-row button { -webkit-tap-highlight-color: transparent; }
+  /* ---------- phones: the top bar comes back when scrolling up, like the tab bar ----------
+     It sticks to the top as a floating capsule. Scrolling down slides it up out of sight; scrolling up (or reaching the
+     top or the end of the page) slides it back. edison.js toggles body.eg-bar-hide and sets --eg-bar-h (its height).
+     It moves by `top`, never by a transform, and its blur sits on ::before: the tab bar is inside it with position: fixed,
+     and a transform or a backdrop filter on the bar itself would carry the tab bar along / trap it. */
+  @media (max-width: 760px) {
+    :root { --eg-bar-top: 8px; }
+    .eg-bar { position: sticky; z-index: 30; background: transparent; box-shadow: var(--bar-shadow);
+      transition: top .38s cubic-bezier(.32, .72, 0, 1), border-color .2s ease, box-shadow .2s ease; }
+    .eg-bar::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
+      background: var(--glass-float); box-shadow: inset 0 1px 0 var(--glass-hi);
+      -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
+    body.eg-bar-hide .eg-bar { top: calc(-1 * var(--eg-bar-h, 64px) - 16px); box-shadow: none; }
+    /* the tab row and the floating day switches sit under the bar while it shows, and move up with it */
+    .eg-tabhead { transition: top .38s cubic-bezier(.32, .72, 0, 1), background-color .2s ease, box-shadow .2s ease; }
+    .pc-hz { transition: top .38s cubic-bezier(.32, .72, 0, 1); }
+    /* while the bar shows over the stuck tab row, the strip behind and under it gets the row's glass, so no page text peeks between */
+    .eg-tabhead.stuck::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: var(--eg-stick, 0px); background: var(--glass-solid); pointer-events: none; } /* solid: a blur nested in the row's blur is not reliable */
+  }
 </style>
 </head>
 <body data-view="market">
@@ -1691,7 +1711,7 @@
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
 <script src="app.js?v=14"></script>
-<script src="edison.js?v=35"></script>
+<script src="edison.js?v=36"></script>
 <script src="pwa.js?v=1"></script>
 </body>
 </html>
