@@ -1152,16 +1152,34 @@
       const w = Math.abs(s.value) * 50;
       const i = el('i'); i.style.width = w + '%'; i.style.left = s.value >= 0 ? '50%' : (50 - w) + '%'; i.style.background = s.value >= 0 ? 'var(--up)' : 'var(--down)';
       bar.append(i);
-      row.append(top, bar, el('div', { class: 'sig-detail' }, s.detail));
+      // RSI: the gauge shows both where RSI sits and whether it counts (the value on the right is what it adds)
+      row.append(top, s.gauge ? rsiGauge(s.gauge) : bar, el('div', { class: 'sig-detail' }, s.detail));
       // has this signal earned its weight? right-direction rate in the backtest and in the published log, for the selected horizon
       const tk = DATA.track, bt = tk && tk.backtest && tk.backtest[H] && tk.backtest[H].signals && tk.backtest[H].signals[s.id], lv = tk && tk.live && tk.live[H] && tk.live[H].signals && tk.live[H].signals[s.id];
       const rate = (x) => `${Math.round(100 * x[0] / x[1])}% of ${x[1]}`;
       const parts = [];
       if (s.id === 'news') parts.push('no backtest (old news cannot be replayed)'); else if (bt && bt[1] >= 10) parts.push(`backtest ${s.id === 'mtf' ? '(daily chart only) ' : ''}${rate(bt)}`);
+      else if (s.id === 'rsi' && tk && tk.backtest) parts.push(`backtest counted only ${bt ? bt[1] : 0} time${bt && bt[1] === 1 ? '' : 's'}, too few to score`);
       if (lv && lv[1] >= 5) parts.push(`published ${rate(lv)}`); else if (tk) parts.push('published record still building');
       if (tk && parts.length) row.append(el('div', { class: 'sig-detail' }, `Pointed the right way over ${H} session${H > 1 ? 's' : ''}: ${parts.join(' · ')}. 50% is a coin flip.`));
       box.append(row);
     }
+  }
+
+  // RSI on a 0-100 scale: the neutral zone in the middle (counts as 0), the overbought / oversold ends shaded, a marker at
+  // today's reading. Built from the forecast's own numbers (gauge: { v, lo, hi }).
+  function rsiGauge(g) {
+    const out = g.v < g.lo || g.v > g.hi;
+    const box = el('div', { class: 'rsi-g' + (out ? ' out' : ''), role: 'img', 'aria-label': `RSI ${g.v} on a 0 to 100 scale; neutral zone ${g.lo} to ${g.hi}${out ? ', outside it' : ', inside it'}` });
+    const tr = el('div', { class: 'rsi-t' });
+    const z = (a, b, c) => { const e = el('i', { class: c }); e.style.left = a + '%'; e.style.width = (b - a) + '%'; return e; };
+    tr.append(z(0, g.lo, 'lo'), z(g.hi, 100, 'hi'));
+    const mk = el('b'); mk.style.left = Math.min(100, Math.max(0, g.v)) + '%'; tr.append(mk);
+    const sc = el('div', { class: 'rsi-s' });
+    const lab = (x, t, c) => { const e = el('span', c ? { class: c } : {}, t); e.style.left = x + '%'; return e; };
+    sc.append(lab(g.lo / 2, 'oversold', 'end'), lab(g.lo, String(g.lo)), lab((g.lo + g.hi) / 2, 'neutral zone', 'mid'), lab(g.hi, String(g.hi)), lab((100 + g.hi) / 2, 'overbought', 'end'));
+    box.append(tr, sc);
+    return box;
   }
 
   // ---------- levels ----------

@@ -469,6 +469,16 @@
   .dbar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); opacity: .6; }
   .dbar i { position: absolute; top: 0; bottom: 0; border-radius: 0; }
   #signals .dbar i { background: var(--accent) !important; }
+  /* RSI gauge under the RSI signal: neutral zone in the middle, shaded ends, marker at today's reading (app.js rsiGauge) */
+  .rsi-g { display: grid; gap: 3px; margin-top: 2px; }
+  .rsi-t { position: relative; height: 10px; border-radius: 999px; background: var(--track); }
+  .rsi-t i { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .rsi-t i.lo { border-radius: 999px 0 0 999px; } .rsi-t i.hi { border-radius: 0 999px 999px 0; }
+  .rsi-t b { position: absolute; top: -3px; bottom: -3px; width: 4px; margin-left: -2px; border-radius: 999px; background: var(--fg); box-shadow: 0 0 0 2px var(--panel); }
+  .rsi-g.out .rsi-t b { background: var(--accent); }
+  .rsi-s { position: relative; height: 15px; font-size: 11px; color: var(--muted); }
+  .rsi-s span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .rsi-s span.end, .rsi-s span.mid { opacity: .75; }
   .fc-tf { display: grid; gap: 10px; font-size: 14px; }
   .fc-tf-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .fc-tf-top > span:first-child { font-size: 16px; font-weight: 600; }
@@ -1710,7 +1720,7 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=14"></script>
+<script src="app.js?v=15"></script>
 <script src="edison.js?v=36"></script>
 <script src="pwa.js?v=1"></script>
 </body>
