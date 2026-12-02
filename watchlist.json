@@ -1,32 +1,11 @@
 {
   "note": "Markets shown on the site. NATGAS is built in. Add or remove others from the site's search (it opens a GitHub issue) or by editing this file. Free Twelve Data plan: up to 8 markets. telegramOff lists markets whose Telegram alerts are switched off (the Telegram switch on each market's page).",
   "telegramOff": [
-    "BRENT",
     "INTC-NASDAQ",
     "MRNA-NASDAQ",
     "NVDA-NASDAQ"
   ],
   "markets": [
-    {
-      "id": "BRENT",
-      "symbol": "Brent front month",
-      "name": "Brent crude oil",
-      "category": "energy",
-      "exchange": "ICE",
-      "type": "Futures",
-      "provider": "cnbc",
-      "cnbc": "@LCO.1",
-      "yahoo": "BZ=F",
-      "seed": "seed-BRENT.json",
-      "newsQuery": "Brent crude",
-      "keywords": [
-        "Brent",
-        "crude oil",
-        "oil prices",
-        "OPEC"
-      ],
-      "tv": "TVC:UKOIL"
-    },
     {
       "id": "MRNA-NASDAQ",
       "symbol": "MRNA",
