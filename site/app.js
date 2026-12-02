@@ -376,10 +376,7 @@
     $('fc-center').textContent = usd(h.center, 2);
     $('fc-pct').textContent = sp(h.changePct) + ' expected';
     $('fc-pct').className = 'fc-pct ' + cls(h.changePct);
-    $('pb-down').style.width = (100 * (1 - h.pUp)).toFixed(1) + '%';
-    $('pb-up').style.width = (100 * h.pUp).toFixed(1) + '%';
-    $('p-down').textContent = `Model lean: ${Math.round(100 * (1 - h.pUp))}% lower`;
-    $('p-up').textContent = `${Math.round(100 * h.pUp)}% higher`;
+    drawLean(h.pUp);
     $('r68').textContent = `${usd(h.lo68, 2)} – ${usd(h.hi68, 2)}`;
     $('r90').textContent = `${usd(h.lo90, 2)} – ${usd(h.hi90, 2)}`;
     { // self-tuning ranges: say when the published widths are the learned ones
@@ -391,6 +388,24 @@
 
     drawTimeframes(); drawAI(); setView(); tvUpdate(); pcUpdate(); drawTrack(); drawIntraday(); drawSignals(); drawLevels(); drawRisk(); drawNews(); drawAlerts(); drawSources();
     $('method').textContent = DATA.method;
+  }
+
+  // Model lean as a gauge centred on 50/50: one readout ("52% higher · about a coin flip"), a marker for where the
+  // chance of a higher close sits, the 45-55% coin-flip band shaded, and a fill from the centre to the marker.
+  function drawLean(pUp) {
+    const g = $('lean-g'), read = $('lean-read');
+    if (pUp == null || !isFinite(pUp)) { g.hidden = true; read.textContent = ''; return; }
+    g.hidden = false;
+    const up = Math.round(100 * pUp), dn = 100 - up, d = pUp - 0.5, side = d > 0 ? 'up' : d < 0 ? 'down' : 'flat';
+    const strength = Math.abs(d) < 0.05 ? 'about a coin flip' : Math.abs(d) < 0.15 ? 'slight lean' : 'clear lean';
+    const lead = up === dn ? '50 / 50' : up > dn ? `${up}% higher` : `${dn}% lower`;
+    read.replaceChildren(el('b', { class: Math.abs(d) < 0.05 ? '' : side }, lead), document.createTextNode(` · ${strength}`));
+    const pos = Math.min(99, Math.max(1, 100 * pUp)), fill = $('lean-fill');
+    $('lean-mk').style.left = pos + '%';
+    fill.className = 'fill ' + (Math.abs(d) < 0.05 ? '' : side);
+    fill.style.left = Math.min(50, pos) + '%'; fill.style.width = Math.abs(pos - 50) + '%';
+    g.setAttribute('aria-label', `Model lean: ${up}% chance of a higher close, ${dn}% lower, ${strength}`);
+    g.title = `${dn}% lower · ${up}% higher`;
   }
 
   // ---------- main chart ----------
