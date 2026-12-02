@@ -2137,13 +2137,14 @@ const okDetail = (out) => (LOCK_KEY ? '' : ` last=${out.price.last} bias=${out.f
 // Its memory (.newswatch/state.json) is saved to the Actions cache every 5 minutes; the 5-minute build restores the
 // newest copy, reuses the watcher's AI judgments (each headline is judged once) and copies the watcher's alerts into
 // "Recent alerts" without sending them again. Google News is asked gently: each market's main search every minute,
-// its other searches every 3 minutes; after a 429/503 it is left alone for 5 minutes. Logs never show headlines
+// its other searches every 3 minutes, within a budget of searches a minute that shrinks when Google pushes back. Logs never show headlines
 // (the repository is public).
 const NEWSWATCH_FILE = process.env.NEWSWATCH_FILE || join(ROOT, '.newswatch', 'state.json');
 const WATCH_V = 1;
 const WATCH_FRESH_MIN = 15;        // the build leaves news alerts to the watcher while the watcher's memory is this recent
 const WATCH_STALE_MIN = 30;        // older memory: the first round only records what is there (no burst of old news)
 const WATCH_MAX_AI = 40;           // headlines per AI request (all markets together)
+const WATCH_G_RATE = 3, WATCH_G_MAX = 6; // Google News searches a minute: start, ceiling (2 Dec: ~6 a minute was blocked within minutes)
 let WATCH = {};
 // the build leaves news alerts to the watcher only while it runs with its own AI key (Google)
 const watchFresh = (now) => !!(WATCH.inCharge && WATCH.updatedAt && now - Date.parse(WATCH.updatedAt) < WATCH_FRESH_MIN * 60e3);
@@ -2159,13 +2160,27 @@ async function watchRound(S, markets, now, base) {
   const googleOk = !(S.pause.google > now);
   const feeds = new Map();
   const feed = (url) => { if (!feeds.has(url)) feeds.set(url, get(url, { timeout: 12000, retries: 0 }).then(parseRss)); return feeds.get(url); };
-  let searches = 0, failed = 0, limited = false;
+  // Google News searches share a budget per minute (S.gRate, adapts: halves after Google pushes back, grows again
+  // after 30 calm minutes). The most overdue searches go first: a market's main search is due every minute, the
+  // others every 3 minutes. Publisher feeds (EIA, Rigzone, ...) are read every minute.
+  let searches = 0, failed = 0, limited = '';
+  S.qAt = S.qAt || {};
+  S.gRate = clamp(S.gRate || WATCH_G_RATE, 1, WATCH_G_MAX);
+  if (!S.gCalmSince) S.gCalmSince = now;
+  if (now - S.gCalmSince > 30 * 60e3 && S.gRate < WATCH_G_MAX) { S.gRate++; S.gCalmSince = now; }
+  const picked = new Set();
+  if (googleOk) {
+    const all = [];
+    markets.forEach(({ m, prof }) => prof.queries.forEach((q, i) => { const k = `${m.id}|${i}`; all.push({ k, over: now - (S.qAt[k] || 0) - (i ? 180e3 : 60e3) }); }));
+    all.sort((a, b) => b.over - a.over).slice(0, S.gRate).forEach((x) => picked.add(x.k));
+  }
   const found = await pool(markets, 3, async ({ m, prof }) => {
     const all = [];
-    if (googleOk) for (const [i, q] of prof.queries.entries()) {
-      if (i > 0 && (minute + i) % 3) continue;
-      try { all.push(...parseRss(await get(googleNewsUrl(q), { timeout: 12000, retries: 0 }))); searches++; }
-      catch (e) { failed++; if (/HTTP (429|503)/.test(e.message)) limited = true; }
+    for (const [i, q] of prof.queries.entries()) {
+      const k = `${m.id}|${i}`;
+      if (!picked.has(k) || limited) continue;
+      try { all.push(...parseRss(await get(googleNewsUrl(q), { timeout: 12000, retries: 0 }))); searches++; S.qAt[k] = now; }
+      catch (e) { failed++; const st = String(e.message).match(/HTTP (\d+)/)?.[1]; if (['429', '503', '403'].includes(st)) limited = st; }
     }
     for (const f of prof.directFeeds) {
       try { all.push(...(await feed(f.url)).map((x) => ({ ...x, source: x.source || f.source, sourceUrl: f.url, direct: true }))); }
@@ -2173,7 +2188,10 @@ async function watchRound(S, markets, now, base) {
     }
     return cleanItems(all, prof, now);
   });
-  if (limited) { S.pause.google = now + 5 * 60e3; console.log('::warning title=News watcher::Google News asked us to slow down: searches pause for 5 minutes'); }
+  if (limited) {
+    S.pause.google = now + 5 * 60e3; S.gRate = Math.max(1, Math.floor(S.gRate / 2)); S.gCalmSince = now + 5 * 60e3;
+    console.log(`::warning title=News watcher::Google News answered HTTP ${limited}: searches pause for 5 minutes, then ${S.gRate} a minute`);
+  }
 
   // new headlines: remember them; the first round after a gap only records
   const seed = !S.seeded;
@@ -2248,8 +2266,30 @@ async function watchRound(S, markets, now, base) {
   S.sent = S.sent.filter((x) => now - Date.parse(x.t) < 7 * 864e5);
   S.updatedAt = new Date(now).toISOString();
   const waiting = Object.keys(S.pending).length;
-  console.log(`${tzTime(now)} ${seed ? 'first look (recorded only), ' : ''}${searches} searches${googleOk ? '' : ' (Google paused)'}${failed ? `, ${failed} failed` : ''}; ${fresh} new headline(s); ${judged ? `${judged} judged by ${model}` : ids.length ? 'AI unavailable' : 'nothing to judge'}${waiting ? `, ${waiting} waiting` : ''}; ${nAlerts} important${tgNote}`);
+  console.log(`${tzTime(now)} ${seed ? 'first look (recorded only), ' : ''}${searches} searches${googleOk ? ` (budget ${S.gRate})` : ' (Google paused)'}${failed ? `, ${failed} failed` : ''}; ${fresh} new headline(s); ${judged ? `${judged} judged by ${model}` : ids.length ? 'AI unavailable' : 'nothing to judge'}${waiting ? `, ${waiting} waiting` : ''}; ${nAlerts} important${tgNote}`);
   if (aiErr) console.log(`::warning title=News watcher AI::headlines wait for the next minute - ${aiErr}`);
+}
+
+// One-off live test (newswatch-test.yml): judges the newest natural gas headlines with the real AI and sends one
+// Telegram message marked TEST with the verdicts and a sample alert. Touches no watcher memory.
+async function watchTest() {
+  const now = Date.now(), base = siteUrl();
+  const all = [];
+  let gErr = '';
+  try { all.push(...parseRss(await get(googleNewsUrl(GAS_PROFILE.queries[0]), { timeout: 12000, retries: 0 }))); } catch (e) { gErr = String(e.message).slice(0, 80); }
+  for (const f of GAS_PROFILE.directFeeds) { try { all.push(...parseRss(await get(f.url, { timeout: 12000, retries: 0 })).map((x) => ({ ...x, source: x.source || f.source, sourceUrl: f.url, direct: true }))); } catch { /* skip */ } }
+  const items = cleanItems(all, GAS_PROFILE, now).slice(0, 5);
+  console.log(`Test: ${items.length} natural gas headlines${gErr ? ` (Google News: ${gErr})` : ''}`);
+  if (!items.length) throw new Error('no headlines found');
+  const r = await screenHeadlines([{ m: NATGAS, items }], now);
+  console.log(`Test: ${r.results.size} judged by ${r.model || 'nothing'}${r.errors.length ? ` - ${r.errors.join(' | ')}` : ''}${r.usage ? ` (${r.usage.input} in / ${r.usage.output} out tokens)` : ''}`);
+  const ago = (it) => { const mn = Math.max(0, Math.round((now - Date.parse(it.publishedAt)) / 60e3)); return mn < 60 ? `${mn} min ago` : mn < 2880 ? `${Math.round(mn / 60)} h ago` : `${Math.round(mn / 1440)} d ago`; };
+  const lines = items.map((it) => { const a = r.results.get(it); return a ? `${a.big ? '🔴 important' : '⚪ routine'}${a.rel === false ? ' (not about gas)' : ''} · ${a.s > 0 ? '+' : ''}${a.s} · ${esc(it.title)} (${esc(it.source)}, ${ago(it)})${a.why ? ` - <i>${esc(a.why)}</i>` : ''}` : `❔ not judged · ${esc(it.title)}`; });
+  const top = items.find((it) => r.results.get(it)?.big) || items[0], ta = r.results.get(top) || { s: 0, why: '' };
+  const msg = `🧪 <b>TEST of the 1-minute news watcher</b> (not a real alert)\nAI: ${esc((r.model || 'none').replace(/^(groq|gemini)\//, ''))}\n\nNewest natural gas headlines and how the AI judged them:\n${lines.join('\n')}\n\nA real alert looks like this:\n<b>${esc(NATGAS.name)}</b>\n📰 <b>Important news:</b> ${esc(newsAlertText(top, ta, now))}${/^https?:\/\//.test(top.link || '') ? ` <a href="${esc(top.link)}">Read</a>` : ''}${base ? `\n<a href="${esc(base)}#NATGAS/1d">Open NATGAS</a>` : ''}`;
+  if (!TG_TOKEN || !TG_CHAT) throw new Error('Telegram secrets missing');
+  const n = await tgSend([msg], false);
+  console.log(n ? '::notice title=Test::Telegram test message sent' : '::error title=Test::Telegram message not sent');
 }
 
 async function watchMain(minutes) {
@@ -2336,7 +2376,7 @@ async function main() {
 }
 
 const watchArg = process.argv.indexOf('--watch');
-(watchArg > 0 ? watchMain(Math.max(1, Number(process.argv[watchArg + 1]) || 5)) : main()).catch(async (e) => {
+(process.argv.includes('--watch-test') ? watchTest() : watchArg > 0 ? watchMain(Math.max(1, Number(process.argv[watchArg + 1]) || 5)) : main()).catch(async (e) => {
   console.log(`::error title=Build failed::${String(e?.message || e).replace(/\n/g, ' ')}`);
   process.exit(0);
 });
