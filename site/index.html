@@ -220,20 +220,11 @@
   .eg-lean { display: grid; grid-template-columns: auto auto 1fr; align-items: center; gap: 8px 12px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 13px; }
   .eg-lean .lbl { color: var(--muted); }
   .eg-lean .bias { font-weight: 500; justify-self: start; } /* the tag keeps its own width, also when the lean bar moves to its own line */
-  /* Lean gauge: centred on 50/50 so the eye reads "how far from a coin flip", not two bar lengths (app.js drawLean) */
+  /* Lean readout; the bar itself is the shared .gauge (app.js drawLean) */
   .eg-lean .lean-read { justify-self: end; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
   .eg-lean .lean-read b { font-weight: 600; color: var(--fg); }
   .eg-lean .lean-read b.up { color: var(--up); } .eg-lean .lean-read b.down { color: var(--down); }
-  .lean-g { grid-column: 1 / -1; display: grid; gap: 4px; }
-  .lean-t { position: relative; height: 8px; background: var(--track); }
-  .lean-t .zone { position: absolute; top: 0; bottom: 0; left: 45%; width: 10%; background: color-mix(in srgb, var(--neutral) 18%, transparent); }
-  .lean-t::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); opacity: .6; }
-  .lean-t .fill { position: absolute; top: 0; bottom: 0; background: var(--muted); opacity: .55; }
-  .lean-t .fill.up { background: var(--up); } .lean-t .fill.down { background: var(--down); }
-  .lean-t b { position: absolute; top: -4px; bottom: -4px; width: 4px; margin-left: -2px; border-radius: 999px; background: var(--fg); box-shadow: 0 0 0 2px var(--panel); transition: left .4s ease; }
-  .lean-s { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
-  .lean-s .mid { opacity: .8; }
-  @media (prefers-reduced-motion: reduce) { .lean-t b { transition: none; } }
+  .lean-g { grid-column: 1 / -1; }
   .eg-lean .note { grid-column: 1 / -1; margin: 0; }
   .eg-disagree { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 14px 24px; padding: 16px 18px; border-radius: 0; background: var(--panel); border: 1px solid var(--line); border-left: 3px solid var(--neutral); font-size: 14px; }
   .eg-dis-top { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
@@ -396,12 +387,15 @@
   .mth-sigs .w, .mth-sigs .rd { display: grid; grid-template-columns: 40px 1fr; gap: 8px; align-items: center; font-size: 13px; }
   .mth-sigs .rd { grid-template-columns: 1fr 44px; } .mth-sigs .rd b { text-align: right; }
   .mth-sigs b { font-weight: 600; font-variant-numeric: tabular-nums; }
-  .mth-sigs .bar, .mth-sigs .dv, .mth-bt .bar { position: relative; height: 8px; background: var(--panel2); display: block; overflow: hidden; }
-  .mth-sigs .bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
+  /* Method tab bars follow the gauge look (10px rounded track; the reading column is a centred gauge with a marker) */
+  .mth-sigs .bar, .mth-sigs .dv, .mth-bt .bar { position: relative; height: 10px; border-radius: 999px; background: var(--track); display: block; overflow: hidden; }
+  .mth-sigs .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: color-mix(in srgb, var(--accent) 70%, transparent); }
   .mth-sigs .dv { overflow: visible; }
-  .mth-sigs .dv::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); }
-  .mth-sigs .dv i { position: absolute; top: 0; bottom: 0; background: var(--muted); }
-  .mth-sigs .dv i.up { background: var(--up); } .mth-sigs .dv i.down { background: var(--down); }
+  .mth-sigs .dv::after { content: ''; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); opacity: .6; }
+  .mth-sigs .dv i { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--muted) 45%, transparent); }
+  .mth-sigs .dv i.up { background: color-mix(in srgb, var(--up) 70%, transparent); border-radius: 0 999px 999px 0; }
+  .mth-sigs .dv i.down { background: color-mix(in srgb, var(--down) 70%, transparent); border-radius: 999px 0 0 999px; }
+  .mth-sigs .dv b { position: absolute; z-index: 1; top: -3px; bottom: -3px; width: 4px; margin-left: -2px; border-radius: 999px; background: var(--fg); box-shadow: 0 0 0 2px var(--panel); }
   .mth-total { margin: 0; font-size: 13.5px; color: var(--muted); } .mth-total b { color: var(--fg); font-weight: 600; }
   .mth-fan { position: relative; }
   .mth-fan svg { display: block; width: 100%; height: auto; overflow: visible; }
@@ -423,9 +417,9 @@
   .mth-bt .bt { display: grid; gap: 4px; }
   .mth-bt .bt b { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .mth-bt .bt .of { color: var(--muted); }
-  .mth-bt .bar { overflow: visible; height: 6px; }
-  .mth-bt .bar i { position: absolute; inset: 0 auto 0 0; background: var(--accent); }
-  .mth-bt .bar em { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--fg); }
+  .mth-bt .bar { overflow: visible; }
+  .mth-bt .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: color-mix(in srgb, var(--accent) 70%, transparent); }
+  .mth-bt .bar em { position: absolute; z-index: 1; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--fg); opacity: .7; } /* the aim: a thin reference tick, like a gauge's centre line (the pill is kept for readings) */
   .mth-bt .bt small { font-size: 12px; color: var(--muted); }
   .mth-bt .bt small.ok { color: var(--up); } .mth-bt .bt small.off { color: var(--neutral); }
   /* self-tuning ranges (step 4) */
@@ -473,20 +467,24 @@
   .sig-top { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; }
   .sig-top span:last-child { font-weight: 600; }
   .sig-detail { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
-  .dbar { position: relative; height: 6px; background: var(--track); border-radius: 0; }
-  .dbar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); opacity: .6; }
-  .dbar i { position: absolute; top: 0; bottom: 0; border-radius: 0; }
-  #signals .dbar i { background: var(--accent) !important; }
-  /* RSI gauge under the RSI signal: neutral zone in the middle, shaded ends, marker at today's reading (app.js rsiGauge) */
-  .rsi-g { display: grid; gap: 3px; margin-top: 2px; }
-  .rsi-t { position: relative; height: 10px; border-radius: 999px; background: var(--track); }
-  .rsi-t i { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); }
-  .rsi-t i.lo { border-radius: 999px 0 0 999px; } .rsi-t i.hi { border-radius: 0 999px 999px 0; }
-  .rsi-t b { position: absolute; top: -3px; bottom: -3px; width: 4px; margin-left: -2px; border-radius: 999px; background: var(--fg); box-shadow: 0 0 0 2px var(--panel); }
-  .rsi-g.out .rsi-t b { background: var(--accent); }
-  .rsi-s { position: relative; height: 15px; font-size: 11px; color: var(--muted); }
-  .rsi-s span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .rsi-s span.end, .rsi-s span.mid { opacity: .75; }
+  /* One gauge style for the whole app (app.js gauge / scoreGauge / rsiGauge): RSI, Model lean, Signals, Timeframes.
+     10px rounded track · marker pill at the reading · shaded named zones · fill from the centre for readings that go both
+     ways (green/red only when they point a way) · small scale labels under the track. */
+  .gauge { display: grid; gap: 3px; margin-top: 2px; }
+  .gauge-t { position: relative; height: 10px; border-radius: 999px; background: var(--track); }
+  .gauge-t.mid::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1px; background: var(--muted); opacity: .6; }
+  .gauge-t .z { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .gauge-t .z.lo { border-radius: 999px 0 0 999px; } .gauge-t .z.hi { border-radius: 0 999px 999px 0; }
+  .gauge-t .f { position: absolute; top: 0; bottom: 0; background: color-mix(in srgb, var(--muted) 45%, transparent); }
+  .gauge-t .f.up { background: color-mix(in srgb, var(--up) 70%, transparent); border-radius: 0 999px 999px 0; }
+  .gauge-t .f.down { background: color-mix(in srgb, var(--down) 70%, transparent); border-radius: 999px 0 0 999px; }
+  .gauge-t b { position: absolute; z-index: 1; top: -3px; bottom: -3px; width: 4px; margin-left: -2px; border-radius: 999px; background: var(--fg); box-shadow: 0 0 0 2px var(--panel); transition: left .4s var(--ease, ease); }
+  .tf .gauge-t b { box-shadow: 0 0 0 2px var(--panel2); } /* timeframe cards sit on panel2 */
+  .gauge.out .gauge-t b { background: var(--accent); }
+  .gauge-s { position: relative; height: 15px; font-size: 11px; color: var(--muted); }
+  .gauge-s span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .gauge-s span.end, .gauge-s span.mid { opacity: .75; }
+  @media (prefers-reduced-motion: reduce) { .gauge-t b { transition: none; } }
   .fc-tf { display: grid; gap: 10px; font-size: 14px; }
   .fc-tf-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   .fc-tf-top > span:first-child { font-size: 16px; font-weight: 600; }
@@ -630,11 +628,12 @@
   .eg-tile .px b .dim { color: var(--muted); }
   .eg-tile .rg { display: grid; gap: 6px; font-size: 13px; }
   .eg-tile .rg .r1 { display: flex; justify-content: space-between; gap: 8px; }
-  .eg-tile .bar { position: relative; height: 6px; border-radius: 0; background: var(--accent-soft); }
-  .eg-tile .bar i { position: absolute; top: -3px; width: 12px; height: 12px; margin-left: -6px; border-radius: 50%; background: var(--fg); border: 2px solid var(--accent); }
+  /* tiles use the gauge look: 10px rounded track, ranges as shaded zones, the price as the marker pill */
+  .eg-tile .bar { position: relative; height: 10px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .eg-tile .bar i { position: absolute; z-index: 1; top: -3px; bottom: -3px; width: 4px; margin-left: -2px; border-radius: 999px; background: var(--fg); box-shadow: 0 0 0 2px var(--panel); }
   .eg-tile .bar.on20 { background: var(--track); }
-  .eg-tile .bar.on20 s { position: absolute; top: 0; height: 100%; background: var(--accent-soft); }
-  .eg-tile .bar.on20 b { position: absolute; top: 0; height: 100%; background: var(--accent); opacity: .7; }
+  .eg-tile .bar.on20 s { position: absolute; top: 0; height: 100%; border-radius: 999px; background: color-mix(in srgb, var(--accent) 22%, transparent); }
+  .eg-tile .bar.on20 b { position: absolute; top: 0; height: 100%; border-radius: 999px; background: color-mix(in srgb, var(--accent) 55%, transparent); }
   .eg-tile .r20 { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); margin-top: -2px; }
   .eg-tile .tf { background: none; padding: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
   .eg-tile .tfa { letter-spacing: 3px; }
@@ -820,7 +819,7 @@
     .btn, .chips button, .eg-filter button, .bias, .chip, .pill, .filters button,
     .seg, .eg-seg, .seg button, .eg-seg button, #pc-view, #pc-view button, .eg-nav, .eg-nav button,
     .tg-btn .sw, .eg-tgl > a, .rk-lines button, .rk-form .chips, .rk-form .chips button, .aib, #levels td .k, .ai .lv span,
-    .eg-ladder .t, .eg-ladder .w, .eg-ladder .l, .lean-t, .dbar, .dbar i, .eg-tile .bar, .eg-msel { border-radius: 999px; }
+    .eg-ladder .t, .eg-ladder .w, .eg-ladder .l, .eg-tile .bar, .eg-msel { border-radius: 999px; }
     .eg-more summary, .tg-btn .sw::after, .rk-n { border-radius: 50%; }
     /* containers */
     .card, .eg-bar, .eg-tile, .lock form, .search.open, .eg-tour { border-radius: var(--r); }
@@ -853,7 +852,7 @@
     .lock input[type=password], .eg-tile .ev, .eg-feed .ic, .tip { border-radius: 6px; }
     .seg button, .eg-seg button, #pc-view button, .rk-form .chips button, .eg-menu a, .eg-menu button,
     .eg-nav button, .aib, #levels td .k, .ai .lv span { border-radius: 4px; }
-    .tg-btn .sw, .eg-ladder .t, .eg-ladder .w, .eg-ladder .l, .lean-t, .dbar, .dbar i, .eg-tile .bar { border-radius: 999px; }
+    .tg-btn .sw, .eg-ladder .t, .eg-ladder .w, .eg-ladder .l, .eg-tile .bar { border-radius: 999px; }
     .tg-btn .sw::after, .rk-n { border-radius: 50%; }
     .eg-drawer { border-radius: 8px; }
     .eg-brand svg, .lock h1 svg { border-radius: 6px; }
@@ -1412,10 +1411,7 @@
           <div class="eg-lean">
             <span class="lbl">Model lean</span><span class="bias" id="bias">—</span>
             <span class="lean-read" id="lean-read"></span>
-            <div class="lean-g" id="lean-g" role="img">
-              <div class="lean-t"><i class="zone" title="45–55%: about a coin flip"></i><i class="fill" id="lean-fill"></i><b id="lean-mk"></b></div>
-              <div class="lean-s"><span>▼ Lower</span><span class="mid">Coin flip</span><span>Higher ▲</span></div>
-            </div>
+            <div class="lean-g" id="lean-g"></div>
             <p class="note" id="eg-edge"></p>
           </div>
         </section>
@@ -1732,8 +1728,8 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=16"></script>
-<script src="edison.js?v=36"></script>
+<script src="app.js?v=17"></script>
+<script src="edison.js?v=37"></script>
 <script src="pwa.js?v=1"></script>
 </body>
 </html>

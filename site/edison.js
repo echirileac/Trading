@@ -1329,7 +1329,7 @@
       w.append(el('b', {}, Math.round(100 * s.weight) + '%'), wb);
       const v = Math.max(-1, Math.min(1, s.value || 0)), rd = el('div', { class: 'rd' });
       const db = el('span', { class: 'dv' }); const di = el('i', { class: v > 0 ? 'up' : v < 0 ? 'down' : '' });
-      di.style.left = (v < 0 ? 50 + 50 * v : 50) + '%'; di.style.width = (50 * Math.abs(v)) + '%'; db.append(di);
+      di.style.left = (v < 0 ? 50 + 50 * v : 50) + '%'; di.style.width = (50 * Math.abs(v)) + '%'; const dm = el('b'); dm.style.left = (50 + 50 * v) + '%'; db.append(di, dm);
       rd.append(db, el('b', {}, sgn(v)));
       r.append(cell('nm', nm), cell('', w), cell('', rd));
       box.append(r);
