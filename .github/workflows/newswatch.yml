@@ -1,0 +1,186 @@
+name: News watcher
+
+# Checks the news every minute and sends market-moving headlines to Telegram straight away.
+# The site itself still rebuilds every 5 minutes (update.yml): a 1-minute deploy cadence froze
+# GitHub Pages on 12 Nov 2026, so this job never deploys. It runs `node scripts/update.mjs --watch 5`
+# eleven times in a row (about 55 minutes) and saves its memory (.newswatch/state.json: headlines
+# seen, AI judgments, alerts sent) to the Actions cache after each 5-minute segment. The 5-minute
+# build restores the newest copy, reuses the AI judgments and lists the watcher's alerts on the page.
+# At the end it starts the next watcher run. Repository variable NEWSWATCH=off stops it.
+#
+# This file is long because a cache can only be saved by its own step; each segment is the same.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "47 */6 * * *"   # backup: restarts the chain if it ever stops (update.yml also checks every 10 minutes)
+  push:
+    branches: [main]
+    paths: [".github/workflows/newswatch.yml"]
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: newswatch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    if: vars.NEWSWATCH != 'off'
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}          # free key from aistudio.google.com: judges the headlines
+      GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}                # optional, default gemini-3.5-flash-lite,gemini-3.1-flash-lite
+      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}              # fallback when Google's free limit is used up
+      NEWS_AI_MODELS: ${{ vars.NEWS_AI_MODELS }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      ALERT_TYPES: ${{ vars.ALERT_TYPES }}
+      ALERT_MARKETS: ${{ vars.ALERT_MARKETS }}
+      ALERT_QUIET_HOURS: ${{ vars.ALERT_QUIET_HOURS }}
+      ALERT_TZ: ${{ vars.ALERT_TZ }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Restore the watcher's memory
+        uses: actions/cache/restore@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-start
+          restore-keys: newswatch-
+      - name: Remove old copies of the memory
+        # every segment saves a new cache entry; keep the newest 8
+        continue-on-error: true
+        run: |
+          gh cache list --repo "$GITHUB_REPOSITORY" --key newswatch- --sort created_at --order desc --limit 100 --json id --jq '.[8:][].id' |
+            while read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY" >/dev/null || true; done
+      - name: Watch 01
+        continue-on-error: true
+        timeout-minutes: 7
+        run: node scripts/update.mjs --watch 5
+      - name: Save memory 01
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-${{ github.run_attempt }}-01
+      - name: Watch 02
+        continue-on-error: true
+        timeout-minutes: 7
+        run: node scripts/update.mjs --watch 5
+      - name: Save memory 02
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-${{ github.run_attempt }}-02
+      - name: Watch 03
+        continue-on-error: true
+        timeout-minutes: 7
+        run: node scripts/update.mjs --watch 5
+      - name: Save memory 03
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-${{ github.run_attempt }}-03
+      - name: Watch 04
+        continue-on-error: true
+        timeout-minutes: 7
+        run: node scripts/update.mjs --watch 5
+      - name: Save memory 04
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-${{ github.run_attempt }}-04
+      - name: Watch 05
+        continue-on-error: true
+        timeout-minutes: 7
+        run: node scripts/update.mjs --watch 5
+      - name: Save memory 05
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-${{ github.run_attempt }}-05
+      - name: Watch 06
+        continue-on-error: true
+        timeout-minutes: 7
+        run: node scripts/update.mjs --watch 5
+      - name: Save memory 06
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-${{ github.run_attempt }}-06
+      - name: Watch 07
+        continue-on-error: true
+        timeout-minutes: 7
+        run: node scripts/update.mjs --watch 5
+      - name: Save memory 07
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-${{ github.run_attempt }}-07
+      - name: Watch 08
+        continue-on-error: true
+        timeout-minutes: 7
+        run: node scripts/update.mjs --watch 5
+      - name: Save memory 08
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-${{ github.run_attempt }}-08
+      - name: Watch 09
+        continue-on-error: true
+        timeout-minutes: 7
+        run: node scripts/update.mjs --watch 5
+      - name: Save memory 09
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-${{ github.run_attempt }}-09
+      - name: Watch 10
+        continue-on-error: true
+        timeout-minutes: 7
+        run: node scripts/update.mjs --watch 5
+      - name: Save memory 10
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-${{ github.run_attempt }}-10
+      - name: Watch 11
+        continue-on-error: true
+        timeout-minutes: 7
+        run: node scripts/update.mjs --watch 5
+      - name: Save memory 11
+        if: always()
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-${{ github.run_attempt }}-11
+      - name: Hand over to the next watcher
+        if: ${{ !cancelled() }}   # cancelling a run by hand stops the chain until the next check restarts it
+        run: gh workflow run newswatch.yml --repo "$GITHUB_REPOSITORY" --ref main

@@ -29,18 +29,29 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      - name: Restore the news watcher's memory
+        # newswatch.yml checks the news every minute and saves what it found and judged; reusing it here means each
+        # headline is judged by the AI once, and its news alerts are listed on the page without being sent twice
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: .newswatch
+          key: newswatch-${{ github.run_id }}-read
+          restore-keys: newswatch-
       - name: Fetch prices + news, build forecast
         run: node scripts/update.mjs
         env:
-          NEWS_EVERY_MIN: "15"
+          NEWS_EVERY_MIN: "5"   # news on every build (the 1-minute news watcher sends important news to Telegram in between)
           TWELVE_DATA_KEY: ${{ secrets.TWELVE_DATA_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}   # free AI analyst key (console.groq.com)
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}  # free key (aistudio.google.com): judges headlines first, Groq is the fallback
+          GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}       # optional, default gemini-3.5-flash-lite,gemini-3.1-flash-lite
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # optional paid upgrade
           AI_PROVIDERS: ${{ vars.AI_PROVIDERS }}      # optional order, default anthropic,groq (a provider without a key is skipped)
-          GROQ_MODELS: ${{ vars.GROQ_MODELS }}        # optional, default openai/gpt-oss-120b,openai/gpt-oss-20b
+          GROQ_MODELS: ${{ vars.GROQ_MODELS }}        # optional, default openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b
           AI_MODEL: ${{ vars.AI_MODEL }}          # optional repo variable, default claude-sonnet-5-5
           AI_EVERY_MIN: ${{ vars.AI_EVERY_MIN }}  # optional, default 60
-          NEWS_AI_MODELS: ${{ vars.NEWS_AI_MODELS }}          # optional, default openai/gpt-oss-20b,openai/gpt-oss-120b (headline scoring)
+          NEWS_AI_MODELS: ${{ vars.NEWS_AI_MODELS }}          # optional Groq fallback list for headlines, default openai/gpt-oss-20b,openai/gpt-oss-120b,qwen/qwen3.8-27b
           NEWS_AI_CATEGORIES: ${{ vars.NEWS_AI_CATEGORIES }}  # optional, default equity,etf (add energy,metal,index,fx,crypto to extend)
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}  # optional: alerts to Telegram (bot from @BotFather)
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}      # optional: your chat with the bot
@@ -98,7 +109,7 @@ jobs:
           done
           echo "::error title=Live site is stale::Deploy reported success, but the live site still shows data from ${live:-nothing} (this run built $built)."
           exit 1
-      - name: Make sure the ticker is running
+      - name: Make sure the ticker and the news watcher are running
         # Checked every 10 minutes (and on scheduled/push runs) to stay well inside GitHub's
         # 1,000 API requests an hour for the built-in token.
         if: always()
@@ -109,4 +120,10 @@ jobs:
           active=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ticker.yml --limit 5 --json status --jq '[.[] | select(.status != "completed")] | length' || echo 1)
           if [ "$active" = "0" ]; then
             gh workflow run ticker.yml --repo "$GITHUB_REPOSITORY" --ref main && echo "Ticker restarted"
+          fi
+          if [ "${{ vars.NEWSWATCH }}" != "off" ]; then
+            watching=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow newswatch.yml --limit 5 --json status --jq '[.[] | select(.status != "completed")] | length' || echo 1)
+            if [ "$watching" = "0" ]; then
+              gh workflow run newswatch.yml --repo "$GITHUB_REPOSITORY" --ref main && echo "News watcher restarted"
+            fi
           fi
