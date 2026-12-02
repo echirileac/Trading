@@ -68,7 +68,7 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => movePill(true));
 
   // ---------- phones: the bottom tab bar is always shown; it shrinks while scrolling down, grows while scrolling up ----------
-  // The top bar (all screen sizes): away from the top of the page it folds into a round menu button on the left, whichever
+  // The top bar (phones only): away from the top of the page it folds into a round menu button on the left, whichever
   // way you scroll; the button opens the full bar again (until the next scroll down, a tap outside it or Esc), and the
   // full bar comes back on its own near the top. The script only switches body.eg-bar-min (after 24 px down, so small
   // wobbles do nothing); the folding itself is a CSS transition. A keyboard user inside the bar keeps it open.
@@ -94,7 +94,7 @@
     const update = () => {
       ticking = false;
       const y = window.scrollY, dy = y - lastY; lastY = y;
-      if (y < FOLD_AT) { acc = 0; compact(false); setMin(false); return; }
+      if (!narrowNav.matches || y < FOLD_AT) { acc = 0; compact(false); setMin(false); return; } // computers: the bar stays full
       if (!dy) return;
       if (performance.now() < quietUntil) { acc = 0; return; }
       if (Math.sign(dy) !== Math.sign(acc)) acc = 0; // direction changed: start counting again
@@ -105,16 +105,16 @@
       if (atEnd) compact(false);
     };
     window.addEventListener('scroll', () => { if (!ticking) { ticking = true; requestAnimationFrame(update); } }, { passive: true });
-    narrowNav.addEventListener('change', () => compact(false));
+    narrowNav.addEventListener('change', () => { compact(false); setMin(narrowNav.matches && window.scrollY >= FOLD_AT); });
     if (bar) {
-      if (window.scrollY >= FOLD_AT) setMin(true); // opened part-way down the page (a reload keeps the scroll position)
+      if (narrowNav.matches && window.scrollY >= FOLD_AT) setMin(true); // opened part-way down the page (a reload keeps the scroll position)
       if (burger) burger.addEventListener('click', () => {
         acc = 0; setMin(false);
         const first = bar.querySelector('.eg-brand'); if (first && burger.matches(':focus-visible')) first.focus({ preventScroll: true });
       });
-      const fold = () => { if (window.scrollY >= FOLD_AT && !isMin()) setMin(true); };
+      const fold = () => { if (narrowNav.matches && window.scrollY >= FOLD_AT && !isMin()) setMin(true); };
       document.addEventListener('pointerdown', (e) => { if (!bar.contains(e.target)) fold(); }, { passive: true });
-      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && bar.contains(document.activeElement) && window.scrollY >= FOLD_AT && !isMin()) { setMin(true); if (burger) burger.focus({ preventScroll: true }); } });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && narrowNav.matches && bar.contains(document.activeElement) && window.scrollY >= FOLD_AT && !isMin()) { setMin(true); if (burger) burger.focus({ preventScroll: true }); } });
       bar.addEventListener('focusin', () => { if (keysInBar()) setMin(false); });
       const setH = () => document.documentElement.style.setProperty('--eg-bar-h', bar.offsetHeight + 'px');
       setH();
@@ -509,10 +509,11 @@
   }
   if (TAB_HEAD) {
     const bar = document.querySelector('.eg-bar');
-    const setStick = () => { // the top bar's bottom edge plus a small gap while it is stuck and shown, else 0
+    const setStick = () => { // the top bar's bottom edge plus a small gap while it is stuck and shown, else 0 (also while it is
+      // folded into the round button on phones: the button shares the top line with the tab row and the floating switches)
       // (the safe-area inset is added in the CSS, so it is left out here: --eg-bar-top is the bar's gap without it)
       const cs = bar && getComputedStyle(bar);
-      const shown = cs && cs.position === 'sticky';
+      const shown = cs && cs.position === 'sticky' && !document.body.classList.contains('eg-bar-min');
       const v = shown ? Math.round((parseFloat(cs.getPropertyValue('--eg-bar-top')) || 0) + bar.offsetHeight + 8) : 0;
       document.documentElement.style.setProperty('--eg-stick', v + 'px');
     };
