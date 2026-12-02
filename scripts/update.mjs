@@ -2,7 +2,8 @@
 // Runs in GitHub Actions about every 5 minutes. No dependencies (Node 20+).
 // 1. Fetches prices: CNBC live quote + self-maintained daily history for futures, Twelve Data for other markets.
 //    (Yahoo Finance blocks GitHub's servers with HTTP 429; it is only tried when USE_YAHOO=1.)
-// 2. Fetches headlines from trusted outlets (Google News RSS filtered by source + EIA RSS) about every 15 min.
+// 2. Fetches headlines from trusted outlets (Google News RSS filtered by source + EIA RSS) every refresh (NEWS_EVERY_MIN, 5).
+//    `--watch N` runs the 1-minute news watcher instead (see "News watcher" near the end): important news to Telegram.
 // 3. Scores news sentiment and technical signals, then builds 1/3/5-trading-day forecasts.
 // 4. Reads the 15-minute, 1-hour and daily charts together (scripts/mtf.mjs): trend, momentum, classic patterns.
 // 5. Writes site/data/*.json for the static page.
@@ -18,7 +19,9 @@ import * as LEARN from './learn.mjs';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'site', 'data', 'latest.json');
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36';
-const NEWS_EVERY_MIN = Number(process.env.NEWS_EVERY_MIN || 15);
+// news refresh: every build (5 min) once a Google AI key judges the headlines; without one, every 15 min as before so
+// the faster pace does not use up the free Groq allowance that the analyst notes need
+const NEWS_EVERY_MIN = process.env.GEMINI_API_KEY ? Number(process.env.NEWS_EVERY_MIN || 15) : Math.max(15, Number(process.env.NEWS_EVERY_MIN || 15));
 const OFFLINE = process.env.OFFLINE_FIXTURES; // folder with fixtures for local testing
 const FAILED = []; // every failed source, for diagnostics
 const USE_YAHOO = process.env.USE_YAHOO === '1'; // off: Yahoo answers HTTP 429 to GitHub Actions on every run
@@ -637,29 +640,8 @@ function storyScore(it) {
   const wBody = it.read && it.read.status === 'summary' ? 0.5 : 0.7;
   return round(body ? clamp((1 - wBody) * it.headlineScore + wBody * it.read.bodyScore, -2.5, 2.5) : it.headlineScore, 2);
 }
-const FEEDTEXT = new Map();
-async function loadNews(prev, now, prof = GAS_PROFILE) {
-  const status = [];
-  const prevAt = prev?.news?.fetchedAt ? Date.parse(prev.news.fetchedAt) : 0;
-  const minuteSlot = new Date(now).getUTCMinutes() % NEWS_EVERY_MIN < 5;
-  const prevHasReads = (prev?.news?.items || []).some((x) => x.read && x.read.v === READER_VERSION);
-  const due = !prev?.news?.items?.length || !prevHasReads || now - prevAt > (NEWS_EVERY_MIN - 1) * 60e3 || (minuteSlot && now - prevAt > 9 * 60e3);
-  if (!due) return { ...prev.news, reused: true, status: [{ name: 'News (reused, refreshes every ~15 min)', ok: true }] };
-
-  const all = [];
-  for (const q of prof.queries) {
-    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
-    try { all.push(...parseRss(await get(url))); status.push({ name: `Google News: ${q}`, ok: true }); }
-    catch (e) { status.push({ name: `Google News: ${q}`, ok: false, error: e.message }); }
-  }
-  for (const f of prof.directFeeds) {
-    try {
-      const got = parseRss(await get(f.url, { timeout: 12000, retries: 0 })).map((x) => ({ ...x, source: x.source || f.source, sourceUrl: f.url, direct: true }));
-      for (const x of got) { const txt = decodeEntities(x.content || x.description || ''); if (txt.split(/\s+/).length >= 20) FEEDTEXT.set(titleKey(decodeEntities(x.title)), txt); }
-      all.push(...got); status.push({ name: `${f.name} feed`, ok: true });
-    } catch (e) { status.push({ name: `${f.name} feed`, ok: false, error: e.message }); }
-  }
-
+// Raw feed items -> trusted, relevant, de-duplicated stories from the last 7 days, newest first (each with _key).
+function cleanItems(all, prof, now) {
   const seen = new Set();
   const items = [];
   for (const it of all) {
@@ -677,6 +659,32 @@ async function loadNews(prev, now, prof = GAS_PROFILE) {
     items.push({ title, source, link: it.link, publishedAt: new Date(t).toISOString(), headlineScore: round(sc.score, 2), hits: sc.hits, _key: key });
   }
   items.sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  return items;
+}
+const FEEDTEXT = new Map();
+async function loadNews(prev, now, prof = GAS_PROFILE) {
+  const status = [];
+  const prevAt = prev?.news?.fetchedAt ? Date.parse(prev.news.fetchedAt) : 0;
+  const minuteSlot = new Date(now).getUTCMinutes() % NEWS_EVERY_MIN < 5;
+  const prevHasReads = (prev?.news?.items || []).some((x) => x.read && x.read.v === READER_VERSION);
+  const due = !prev?.news?.items?.length || !prevHasReads || now - prevAt > (NEWS_EVERY_MIN - 1) * 60e3 || (minuteSlot && now - prevAt > 9 * 60e3);
+  if (!due) return { ...prev.news, reused: true, status: [{ name: `News (reused, refreshes every ~${NEWS_EVERY_MIN} min)`, ok: true }] };
+
+  const all = [];
+  for (const q of prof.queries) {
+    const url = `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
+    try { all.push(...parseRss(await get(url))); status.push({ name: `Google News: ${q}`, ok: true }); }
+    catch (e) { status.push({ name: `Google News: ${q}`, ok: false, error: e.message }); }
+  }
+  for (const f of prof.directFeeds) {
+    try {
+      const got = parseRss(await get(f.url, { timeout: 12000, retries: 0 })).map((x) => ({ ...x, source: x.source || f.source, sourceUrl: f.url, direct: true }));
+      for (const x of got) { const txt = decodeEntities(x.content || x.description || ''); if (txt.split(/\s+/).length >= 20) FEEDTEXT.set(titleKey(decodeEntities(x.title)), txt); }
+      all.push(...got); status.push({ name: `${f.name} feed`, ok: true });
+    } catch (e) { status.push({ name: `${f.name} feed`, ok: false, error: e.message }); }
+  }
+
+  const items = cleanItems(all, prof, now);
   const top = items.slice(0, prof.maxStories || 50);
 
   // Read full articles: reuse earlier reads, read new ones (newest first)
@@ -1368,7 +1376,7 @@ function packOutput(m, px, news, fc, now, market, extra = {}) {
 const AI_KEY = process.env.ANTHROPIC_API_KEY || '';           // optional upgrade (paid)
 const AI_MODEL = process.env.AI_MODEL || 'claude-sonnet-5-5';
 const GROQ_KEY = process.env.GROQ_API_KEY || '';               // Groq: free key, backup
-const GROQ_MODELS = (process.env.GROQ_MODELS || 'openai/gpt-oss-120b,openai/gpt-oss-20b').split(',').map((x) => x.trim()).filter(Boolean);
+const GROQ_MODELS = (process.env.GROQ_MODELS || 'openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b').split(',').map((x) => x.trim()).filter(Boolean);
 const AI_PROVIDERS = (process.env.AI_PROVIDERS || 'anthropic,groq').split(',').map((x) => x.trim().toLowerCase());
 const aiConfigured = () => AI_PROVIDERS.some((p) => (p === 'anthropic' && AI_KEY) || (p === 'groq' && GROQ_KEY));
 const exhausted = new Set(); // models that hit a daily/minute limit during this run
@@ -1379,12 +1387,14 @@ async function openAIChat(url, key, model, system, user, extraHeaders = {}, extr
   const body = { model, messages: [{ role: 'system', content: system }, { role: 'user', content: user }] };
   if (/gpt-5|\/o\d/i.test(model)) body.max_completion_tokens = 4000; else { body.max_tokens = reasoning ? 4000 : 1800; body.temperature = 0.3; }
   if (/gpt-oss/i.test(model)) body.reasoning_effort = 'low';
+  if (/qwen/i.test(model)) body.reasoning_effort = 'none'; // Qwen on Groq: answer without a thinking pass
   Object.assign(body, extraBody);
   const res = await fetch(url, { method: 'POST', signal: AbortSignal.timeout(90000), headers: { Authorization: `Bearer ${key}`, 'content-type': 'application/json', ...extraHeaders }, body: JSON.stringify(body) });
   const raw = await res.text(); let j = null; try { j = JSON.parse(raw); } catch { /* not json */ }
   if (!res.ok) {
     // keep the useful part of a limit message ("on tokens per day ... Please try again in 12m3s") inside the length cap
-    const full = (j?.error?.message || j?.message || raw).toString();
+    const err = Array.isArray(j) ? j[0]?.error : j?.error; // Google's OpenAI-style endpoint can wrap the error in a list
+    const full = (err?.message || j?.message || raw).toString();
     const e = new Error(`HTTP ${res.status} ${full.replace(/ in organization `[^`]*`/, '').replace(/ service tier `[^`]*`/, '').replace(/\s*Need more tokens\?.*$/s, '').slice(0, 220)}`);
     e.status = res.status;
     const ra = Number(res.headers.get('retry-after'));
@@ -1392,14 +1402,14 @@ async function openAIChat(url, key, model, system, user, extraHeaders = {}, extr
     throw e;
   }
   const msg = j?.choices?.[0]?.message || {};
-  const text = typeof msg.content === 'string' ? msg.content : Array.isArray(msg.content) ? msg.content.map((c) => c.text || '').join('') : '';
+  const text = (typeof msg.content === 'string' ? msg.content : Array.isArray(msg.content) ? msg.content.map((c) => c.text || '').join('') : '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
   const info = `[${res.status} ${res.headers.get('content-type') || '?'} ${res.url}]`;
   return { text, raw: text ? '' : `${info} ${raw.slice(0, 200)}`, usage: j?.usage ? { input: j.usage.prompt_tokens, output: j.usage.completion_tokens } : undefined };
 }
 // Tries the configured providers in order; a model that is rate-limited is skipped for the rest of the run.
 // Groq's 429 text ends with "Please try again in 1h2m3.5s": the wait in ms, or null.
 function groqWaitMs(msg) {
-  const m = String(msg).match(/try again in\s+((?:\d+h)?(?:\d+m)?(?:[\d.]+s)?)/i);
+  const m = String(msg).match(/(?:try again|retry) in\s+((?:\d+h)?(?:\d+m)?(?:[\d.]+s)?)/i); // Groq: "try again in", Google: "retry in 23.5s"
   if (!m || !m[1]) return null;
   const [, h = 0, mi = 0, se = 0] = m[1].match(/(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?/);
   const ms = ((+h * 60 + +mi) * 60 + +se) * 1000;
@@ -1547,21 +1557,32 @@ async function aiFor(m, out, prevAi, now) {
   }
 }
 
-// ---------- AI news scoring (stocks) ----------
+// ---------- AI news scoring (stocks) and screening (all markets) ----------
 // The keyword lists are built for natural gas and commodities; for a company they mostly catch generic words.
-// Here a free Groq model reads each new headline once and says (a) whether the story is really about this market
-// and (b) its likely effect on the price over 1-5 sessions (-2..+2). Results are cached per headline, so only new
-// headlines are sent, in one batch per market per news refresh. gpt-oss-20b goes first (the analyst note starts on
-// gpt-oss-120b, and each Groq model has its own free daily allowance). Groq's Llama models left the free plan on
-// 16 Aug 2026. A model Groq does not serve is skipped for the rest of the run. Any failure keeps the keyword scores.
+// Here an AI model reads each new headline once and says (a) whether the story is really about this market,
+// (b) its likely effect on the price over 1-5 sessions (-2..+2) and (c) whether it is market-moving ("big", sent as
+// a Telegram news alert). Results are cached per headline, so only new headlines are sent.
+// Models are tried in order: Google's free Gemini API first (GEMINI_API_KEY, added Dec 2026 because the free Groq
+// allowance ran out for hours a day), then Groq's free models. The 1-minute news watcher (below) screens new headlines
+// as they appear and hands its results to the 5-minute build through the Actions cache, so a headline is judged once.
+// A model that is at its limit is skipped for the rest of the run. Any failure keeps the keyword scores.
 const NEWS_AI_VERSION = 2; // 2: adds "big" (market-moving news, sent as a news alert)
-const NEWS_AI_MODELS = (process.env.NEWS_AI_MODELS || 'openai/gpt-oss-20b,openai/gpt-oss-120b').split(',').map((x) => x.trim()).filter(Boolean);
+const GEMINI_KEY = process.env.GEMINI_API_KEY || '';
+const GEMINI_URL = process.env.GEMINI_URL || 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'; // overridable for local tests
+const GEMINI_NEWS_MODELS = (process.env.GEMINI_MODELS || 'gemini-3.5-flash-lite,gemini-3.1-flash-lite').split(',').map((x) => x.trim()).filter(Boolean);
+// NEWS_AI_MODELS (repo variable) lists Groq models, or "gemini/<model>" / "groq/<model>" entries. Without a gemini
+// entry the GEMINI_MODELS list goes first.
+const NEWS_AI_MODELS = (() => {
+  const list = (process.env.NEWS_AI_MODELS || 'openai/gpt-oss-20b,openai/gpt-oss-120b,qwen/qwen3.8-27b').split(',').map((x) => x.trim()).filter(Boolean)
+    .map((x) => (/^(gemini|groq)\//.test(x) ? x : `groq/${x}`));
+  return list.some((x) => x.startsWith('gemini/')) ? list : [...GEMINI_NEWS_MODELS.map((x) => `gemini/${x}`), ...list];
+})();
 const NEWS_AI_CATEGORIES = (process.env.NEWS_AI_CATEGORIES || 'equity,etf').split(',').map((x) => x.trim()).filter(Boolean);
-const NEWS_AI_BATCH = 20;
-const NEWS_ALERTS_ON = (process.env.ALERT_TYPES || 'news').split(',').map((x) => x.trim()).includes('news');          // headlines per request
-const NEWS_AI_RETRY_MIN = 14;      // after a failed attempt, wait for the next news refresh
+const NEWS_AI_BATCH = 20;          // headlines per request in the build (the watcher sends up to 40 across markets)
+const NEWS_ALERTS_ON = (process.env.ALERT_TYPES || 'news').split(',').map((x) => x.trim()).includes('news');
+const NEWS_AI_RETRY_MIN = 4;       // after a failed attempt, wait for the next news refresh
 let newsAiCallsLeft = Number(process.env.NEWS_AI_MAX_PER_RUN) || 6;
-const NEWS_AI_SYSTEM = `You score news headlines for a trader who watches one market.
+const NEWS_AI_SYSTEM = `You score news headlines for a trader. Each headline is listed under the market it was found for; judge it for that market only.
 For each numbered headline return:
 - "about": true if the story is mainly about this market (the company, or the commodity) or directly affects its price; false if it only mentions it in passing, lists many markets, or is mainly about something else.
 - "score": the likely effect on this market's price over the next 1 to 5 trading days, an integer from -2 to 2: -2 clearly negative, -1 mildly negative, 0 neutral, mixed, unclear or already priced in, 1 mildly positive, 2 clearly positive. A headline that only reports a past price move ("shares fall 5%") gets at most 1 point in that direction. Opinion pieces and "should you buy" articles get at most 1 point.
@@ -1569,6 +1590,63 @@ For each numbered headline return:
 - "why": the reason in at most 12 plain words.
 Judge only from the headline and source. Do not assume facts that are not in the headline.
 Answer with only a JSON object: {"items":[{"i":1,"about":true,"score":0,"big":false,"why":"..."}]}`;
+const marketLine = (m) => `${m.name} (${m.symbol}${m.exchange ? ', ' + m.exchange : ''}${m.category === 'etf' ? ', ETF' : m.category === 'equity' ? ' shares' : ''})${m.newsContext ? `. ${m.newsContext}` : ''}`;
+function newsModel(entry) {
+  const [p, ...rest] = entry.split('/');
+  const model = rest.join('/');
+  return p === 'gemini' ? { p, model, url: GEMINI_URL, key: GEMINI_KEY } : { p: 'groq', model, url: GROQ_URL, key: GROQ_KEY };
+}
+const newsAiReady = () => NEWS_AI_MODELS.some((e) => newsModel(e).key);
+// One request per call, for headlines of one or more markets: groups = [{ m, items }]. Returns a Map item -> result
+// (the cached record), plus the model used, token use and errors. `paused(key)` lets the watcher skip models it knows
+// are at their limit; `onLimit(key, ms)` is told when a model hits a limit.
+async function screenHeadlines(groups, now, { paused = () => false, onLimit = () => {} } = {}) {
+  const list = [], lines = [];
+  for (const g of groups) {
+    if (!g.items.length) continue;
+    lines.push(`${lines.length ? '\n' : ''}Market: ${marketLine(g.m)}\nHeadlines:`);
+    for (const it of g.items) { list.push(it); lines.push(`${list.length}. [${it.source}, ${Math.max(0, Math.round((now - Date.parse(it.publishedAt)) / 36e5))}h ago] ${it.title}`); }
+  }
+  const out = { results: new Map(), model: null, usage: null, errors: [] };
+  if (!list.length) return out;
+  const user = lines.join('\n');
+  for (const entry of NEWS_AI_MODELS) {
+    const { p, model, url, key: apiKey } = newsModel(entry);
+    const key = `${p}/${model}`;
+    if (!apiKey || exhausted.has(key) || paused(key)) continue;
+    const body = { temperature: 0, max_tokens: (/gpt-oss|qwen|gemini/i.test(model) ? 1200 : 100) + 60 * list.length, response_format: { type: 'json_object' } };
+    if (p === 'gemini') body.reasoning_effort = 'low';
+    try {
+      let r;
+      try { r = await openAIChat(url, apiKey, model, NEWS_AI_SYSTEM, user, {}, body); }
+      catch (e) {
+        // a model that refuses JSON mode or the reasoning setting gets one plain try
+        if (e.status !== 400 || !/response_format|json|reasoning/i.test(e.message)) throw e;
+        body.response_format = undefined; body.reasoning_effort = undefined; // undefined also drops openAIChat's own default
+        r = await openAIChat(url, apiKey, model, NEWS_AI_SYSTEM, user, {}, body);
+      }
+      const j = JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1));
+      for (const x of Array.isArray(j.items) ? j.items : []) {
+        const it = list[Number(x.i) - 1];
+        const sc = Math.round(Number(x.score));
+        if (!it || out.results.has(it) || !isFinite(sc)) continue;
+        out.results.set(it, { v: NEWS_AI_VERSION, s: clamp(sc, -2, 2), rel: x.about !== false && x.about !== 'false', big: x.big === true || x.big === 'true' || undefined, why: String(x.why ?? '').replace(/\s+/g, ' ').trim().slice(0, 100), m: model.replace(/^.*\//, '') });
+      }
+      if (!out.results.size) throw new Error(`no usable scores in the reply: ${r.text.replace(/\s+/g, ' ').slice(0, 160)}`);
+      out.model = key; out.usage = r.usage;
+      return out;
+    } catch (e) {
+      if ([429, 403, 413, 404].includes(e.status) || /does not exist|model_not_found|decommissioned|not found/i.test(e.message)) {
+        exhausted.add(key);
+        if (e.status === 429) onLimit(key, e.waitMs ?? (/per ?day|daily|PerDay/i.test(e.message) ? 60 * 60e3 : 2 * 60e3));
+        else onLimit(key, 6 * 36e5); // unknown model or no access: try again in 6 hours
+      }
+      out.errors.push(`${key}: ${String(e.message).slice(0, 160)}`);
+    }
+  }
+  if (!out.errors.length) out.errors.push(newsAiReady() ? 'every AI model is unavailable or at its limit for this run' : 'no GEMINI_API_KEY or GROQ_API_KEY');
+  return out;
+}
 
 async function aiScoreNews(m, news, prevNews, now) {
   const items = news.items || [];
@@ -1576,62 +1654,46 @@ async function aiScoreNews(m, news, prevNews, now) {
   if ((!scoring && !NEWS_ALERTS_ON) || !items.length) return;
   // where the AI does not score the news signal it only screens headlines for news alerts: kept as aiq, not ai
   const F = scoring ? 'ai' : 'aiq';
-  // reuse earlier AI scores for the same headline
+  // reuse earlier AI scores for the same headline: this market's previous build, then the news watcher's results
   const cache = new Map((prevNews?.items || []).filter((x) => x[F] && x[F].v === NEWS_AI_VERSION).map((x) => [titleKey(x.title), x[F]]));
-  for (const it of items) if (!it[F] || it[F].v !== NEWS_AI_VERSION) { const c = cache.get(titleKey(it.title)); if (c) it[F] = c; else delete it[F]; }
+  let fromWatch = 0;
+  for (const it of items) {
+    if (it[F] && it[F].v === NEWS_AI_VERSION) continue;
+    const c = cache.get(titleKey(it.title)) || WATCH.screened?.[`${m.id}|${titleKey(it.title)}`];
+    if (c && c.v === NEWS_AI_VERSION) { it[F] = { v: c.v, s: c.s, rel: c.rel, big: c.big, why: c.why, m: c.m }; if (!cache.has(titleKey(it.title))) fromWatch++; }
+    else delete it[F];
+  }
+  if (fromWatch) console.log(`AI news ${m.id}: ${fromWatch} headline(s) already judged by the news watcher`);
   const prevScorer = (scoring ? news.scorer || prevNews?.scorer : news.screen || prevNews?.screen) || {};
   const result = { kind: 'ai', model: prevScorer.model, triedAt: prevScorer.triedAt, error: prevScorer.error };
   if (scoring) news.scorer = result; else news.screen = result;
   const setR = (r) => { if (scoring) news.scorer = r; else news.screen = r; };
   const todo = items.filter((it) => !it[F]).slice(0, NEWS_AI_BATCH); // newest first
   const retryOk = !news.reused || !prevScorer.error || !prevScorer.triedAt || now - Date.parse(prevScorer.triedAt) > NEWS_AI_RETRY_MIN * 60e3;
-  if (todo.length && !GROQ_KEY) setR({ kind: 'keywords', error: 'no GROQ_API_KEY' });
+  if (todo.length && !newsAiReady()) setR({ kind: 'keywords', error: 'no GEMINI_API_KEY or GROQ_API_KEY' });
   else if (todo.length && retryOk && newsAiCallsLeft > 0) {
     newsAiCallsLeft--;
-    const what = `${m.name} (${m.symbol}${m.exchange ? ', ' + m.exchange : ''}${m.category === 'etf' ? ', ETF' : m.category === 'equity' ? ' shares' : ''})${m.newsContext ? `. ${m.newsContext}` : ''}`;
-    const user = `Market: ${what}\nHeadlines:\n` + todo.map((it, k) => `${k + 1}. [${it.source}, ${Math.max(0, Math.round((now - Date.parse(it.publishedAt)) / 36e5))}h ago] ${it.title}`).join('\n');
-    const errors = [];
-    let done = false;
-    for (const model of NEWS_AI_MODELS) {
-      const key = `groq/${model}`;
-      if (exhausted.has(key)) continue;
-      try {
-        const r = await openAIChat(GROQ_URL, GROQ_KEY, model, NEWS_AI_SYSTEM, user, {}, { temperature: 0, max_tokens: (/gpt-oss|qwen/i.test(model) ? 1200 : 100) + 60 * todo.length, response_format: { type: 'json_object' } });
-        const j = JSON.parse(r.text.slice(r.text.indexOf('{'), r.text.lastIndexOf('}') + 1));
-        let n = 0;
-        for (const x of Array.isArray(j.items) ? j.items : []) {
-          const it = todo[Number(x.i) - 1];
-          const s = Math.round(Number(x.score));
-          if (!it || it[F] || !isFinite(s)) continue;
-          it[F] = { v: NEWS_AI_VERSION, s: clamp(s, -2, 2), rel: x.about !== false && x.about !== 'false', big: x.big === true || x.big === 'true' || undefined, why: String(x.why ?? '').replace(/\s+/g, ' ').trim().slice(0, 100), m: model.replace(/^.*\//, '') };
-          n++;
-        }
-        if (!n) throw new Error(`no usable scores in the reply: ${r.text.replace(/\s+/g, ' ').slice(0, 160)}`);
-        setR({ kind: 'ai', model, triedAt: new Date(now).toISOString() });
-        console.log(`::notice title=AI news ${m.id}::${n} of ${todo.length} new headlines ${scoring ? 'scored' : 'screened for news alerts'} by ${model} (${r.usage ? r.usage.input + ' in / ' + r.usage.output + ' out tokens' : 'usage n/a'})`);
-        done = true;
-        break;
-      } catch (e) {
-        if ([429, 403, 413, 404].includes(e.status) || /does not exist|model_not_found|decommissioned/i.test(e.message)) exhausted.add(key);
-        errors.push(`${model}: ${String(e.message).slice(0, 160)}`);
-      }
-    }
-    if (!done && !errors.length) errors.push('every AI model is unavailable or at its limit for this run');
-    if (!done) {
-      setR({ kind: 'ai', model: prevScorer.model, triedAt: new Date(now).toISOString(), error: errors.join(' | ').slice(0, 300) });
-      console.log(`::warning title=AI news ${m.id}::${scoring ? 'keyword scores kept for new headlines' : 'news alerts wait for the next refresh'} - ${errors.join(' | ').slice(0, 300)}`);
+    const r = await screenHeadlines([{ m, items: todo }], now);
+    for (const [it, rec] of r.results) it[F] = rec;
+    if (r.results.size) {
+      setR({ kind: 'ai', model: r.model.replace(/^(groq|gemini)\//, ''), triedAt: new Date(now).toISOString() });
+      console.log(`::notice title=AI news ${m.id}::${r.results.size} of ${todo.length} new headlines ${scoring ? 'scored' : 'screened for news alerts'} by ${r.model} (${r.usage ? r.usage.input + ' in / ' + r.usage.output + ' out tokens' : 'usage n/a'})`);
+    } else {
+      setR({ kind: 'ai', model: prevScorer.model, triedAt: new Date(now).toISOString(), error: r.errors.join(' | ').slice(0, 300) });
+      console.log(`::warning title=AI news ${m.id}::${scoring ? 'keyword scores kept for new headlines' : 'news alerts wait for the next refresh'} - ${r.errors.join(' | ').slice(0, 300)}`);
     }
   }
+  const mName = (x) => (x ? (/gemini/.test(x) ? `${x} on Google` : `${x} on Groq`) : '');
   for (const it of items) it.score = storyScore(it);
   if (!scoring) {
     const nQ = items.filter((it) => it.aiq).length;
     news.status = [...(news.status || []).filter((s) => !/^AI news (scoring|screening)/.test(s.name)),
-      { name: `AI news screening for alerts: ${nQ} of ${items.length} stories checked${news.screen.model ? ` (${news.screen.model} on Groq)` : ''}`, ok: nQ === items.length || !news.screen.error, error: news.screen.error || '' }];
+      { name: `AI news screening for alerts: ${nQ} of ${items.length} stories checked${news.screen.model ? ` (${mName(news.screen.model)})` : ''}`, ok: nQ === items.length || !news.screen.error, error: news.screen.error || '' }];
     return;
   }
   const nAi = items.filter((it) => it.ai).length, off = items.filter((it) => it.ai && it.ai.rel === false).length;
   news.status = [...(news.status || []).filter((s) => !/^AI news scoring/.test(s.name)),
-    { name: `AI news scoring: ${nAi} of ${items.length} stories scored${off ? `, ${off} not about this market` : ''}${news.scorer.model ? ` (${news.scorer.model} on Groq)` : ''}`, ok: nAi === items.length || !news.scorer.error, error: news.scorer.error || (nAi < items.length ? 'the rest keep keyword scores until the next refresh' : '') }];
+    { name: `AI news scoring: ${nAi} of ${items.length} stories scored${off ? `, ${off} not about this market` : ''}${news.scorer.model ? ` (${mName(news.scorer.model)})` : ''}`, ok: nAi === items.length || !news.scorer.error, error: news.scorer.error || (nAi < items.length ? 'the rest keep keyword scores until the next refresh' : '') }];
 }
 
 // ---------- Alerts (shown on the page; sent to Telegram when a bot is set up) ----------
@@ -1661,6 +1723,14 @@ const OUTBOX = [];             // alerts found in this build, sent at the end of
 const TG_OFF = new Set();      // markets whose Telegram alerts were switched off on the page (watchlist.json telegramOff)
 const tzTime = (t, opts = {}) => new Intl.DateTimeFormat('en-GB', { timeZone: ALERT_TZ, hour: '2-digit', minute: '2-digit', hourCycle: 'h23', ...opts }).format(new Date(t));
 const dirOf = (bias) => (/^Bullish/.test(bias || '') ? 1 : /^Bearish/.test(bias || '') ? -1 : 0);
+
+const newsWords = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9%$. ]+/g, ' ').split(/\s+/).filter((w) => w.length > 3));
+const newsSimilar = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n / Math.max(1, Math.min(a.size, b.size)) >= 0.6; };
+function newsAlertText(it, a, now) {
+  const mins = Math.max(0, Math.round((now - Date.parse(it.publishedAt)) / 60e3)), ago = mins < 60 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`;
+  const lean = a.s > 0 ? 'likely positive' : a.s < 0 ? 'likely negative' : 'direction unclear';
+  return `${it.title} (${it.source}, ${ago}) · ${lean} for the price${a.why ? `: ${a.why}` : ''}`;
+}
 
 function alertsFor(m, out, prev, now) {
   const dec = out.meta.decimals ?? 2;
@@ -1803,24 +1873,31 @@ function alertsFor(m, out, prev, now) {
 
   // 6. Important news: a fresh headline the AI marked as market-moving. Several outlets often carry the same story,
   //    so a headline sharing most of its words with one sent in the last 12 hours is skipped.
-  const words = (t) => new Set(String(t).toLowerCase().replace(/[^a-z0-9%$. ]+/g, ' ').split(/\s+/).filter((w) => w.length > 3));
-  const similar = (a, b) => { let n = 0; for (const w of a) if (b.has(w)) n++; return n / Math.max(1, Math.min(a.size, b.size)) >= 0.6; };
+  //    While the 1-minute news watcher is running it sends these itself: its alerts are copied into this market's
+  //    log here (not sent again), and this build's own news check stands down.
   st.newsT = (st.newsT || []).filter((x) => now - Date.parse(x.t) < 12 * 36e5);
-  let nNews = 0;
-  for (const it of (out.news?.items || []).slice().sort((a, b) => Date.parse(a.publishedAt) - Date.parse(b.publishedAt))) {
-    const a = it.ai || it.aiq;
-    if (!a || a.v !== NEWS_AI_VERSION || !a.big || a.rel === false) continue;
-    const age = now - Date.parse(it.publishedAt);
-    if (!(age >= -36e5 && age <= ALERT_NEWS_MAX_AGE_H * 36e5)) continue;
-    const key = `news:${titleKey(it.title).slice(0, 80)}`;
-    if (st.sent[key] || nNews >= ALERT_NEWS_PER_RUN) continue;
-    const w = words(it.title);
-    if (st.newsT.some((x) => similar(w, words(x.title)))) { st.sent[key] = new Date(now).toISOString(); continue; }
-    const mins = Math.max(0, Math.round(age / 60e3)), ago = mins < 60 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`;
-    const lean = a.s > 0 ? 'likely positive' : a.s < 0 ? 'likely negative' : 'direction unclear';
-    if (fire('news', key, `${it.title} (${it.source}, ${ago}) · ${lean} for the price${a.why ? `: ${a.why}` : ''}`, { link: /^https?:\/\//.test(it.link || '') ? it.link : undefined, lean: Math.sign(a.s) })) {
-      st.newsT.push({ t: new Date(now).toISOString(), title: it.title });
-      nNews++;
+  if (watchFresh(now)) {
+    for (const x of (WATCH.sent || []).filter((x) => x.id === m.id).sort((a, b) => Date.parse(a.t) - Date.parse(b.t))) {
+      if (st.sent[x.key] || now - Date.parse(x.t) > 3 * 864e5) continue;
+      st.sent[x.key] = x.t;
+      st.newsT.push({ t: x.t, title: x.title });
+      if (!seed) found.push({ t: x.t, type: 'news', text: x.text, link: x.link, lean: x.lean, tg: false, by: 'watcher' });
+    }
+  } else {
+    let nNews = 0;
+    for (const it of (out.news?.items || []).slice().sort((a, b) => Date.parse(a.publishedAt) - Date.parse(b.publishedAt))) {
+      const a = it.ai || it.aiq;
+      if (!a || a.v !== NEWS_AI_VERSION || !a.big || a.rel === false) continue;
+      const age = now - Date.parse(it.publishedAt);
+      if (!(age >= -36e5 && age <= ALERT_NEWS_MAX_AGE_H * 36e5)) continue;
+      const key = `news:${titleKey(it.title).slice(0, 80)}`;
+      if (st.sent[key] || nNews >= ALERT_NEWS_PER_RUN) continue;
+      const w = newsWords(it.title);
+      if (st.newsT.some((x) => newsSimilar(w, newsWords(x.title)))) { st.sent[key] = new Date(now).toISOString(); continue; }
+      if (fire('news', key, newsAlertText(it, a, now), { link: /^https?:\/\//.test(it.link || '') ? it.link : undefined, lean: Math.sign(a.s) })) {
+        st.newsT.push({ t: new Date(now).toISOString(), title: it.title });
+        nNews++;
+      }
     }
   }
 
@@ -1839,7 +1916,7 @@ function alertsFor(m, out, prev, now) {
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 function alertMessages(base) {
   const want = (a) => !TG_OFF.has(a.id.toUpperCase()) && (!ALERT_MARKETS.length || ALERT_MARKETS.includes(a.id.toUpperCase()));
-  const boxes = OUTBOX.filter(want).map((b) => ({ ...b, items: b.items.filter((x) => ALERT_TYPES.includes(x.type)) })).filter((b) => b.items.length);
+  const boxes = OUTBOX.filter(want).map((b) => ({ ...b, items: b.items.filter((x) => ALERT_TYPES.includes(x.type) && x.tg !== false) })).filter((b) => b.items.length);
   // a release shared by several markets (Fed day) becomes one line
   const events = new Map();
   for (const b of boxes) for (const x of b.items.filter((x) => x.type === 'event')) {
@@ -1862,17 +1939,13 @@ function alertMessages(base) {
   if (cur) msgs.push(cur);
   return msgs;
 }
-async function sendAlerts(base, now) {
-  const total = OUTBOX.reduce((n, b) => n + b.items.length, 0);
-  if (!total) return;
-  const msgs = alertMessages(base);
-  if (!TG_TOKEN || !TG_CHAT) { console.log(`::notice title=Alerts::${total} new alert(s), shown on the site only (Telegram not set up: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)`); return; }
-  if (!msgs.length) { console.log(`::notice title=Alerts::${total} new alert(s), none selected for Telegram (switched off on the page, ALERT_TYPES or ALERT_MARKETS)`); return; }
-  let quiet = false;
-  if (ALERT_QUIET) {
-    const h = Number(tzTime(now, { minute: undefined })), a = Number(ALERT_QUIET[1]), b = Number(ALERT_QUIET[2]);
-    quiet = a > b ? h >= a || h < b : h >= a && h < b;
-  }
+function quietNow(now) {
+  if (!ALERT_QUIET) return false;
+  const h = Number(tzTime(now, { minute: undefined })), a = Number(ALERT_QUIET[1]), b = Number(ALERT_QUIET[2]);
+  return a > b ? h >= a || h < b : h >= a && h < b;
+}
+// Sends each text as one Telegram message; returns how many went out.
+async function tgSend(msgs, quiet) {
   let sent = 0;
   for (const text of msgs) {
     try {
@@ -1882,6 +1955,18 @@ async function sendAlerts(base, now) {
       sent++;
     } catch (e) { console.log(`::warning title=Telegram::message not sent - ${String(e.message).replace(TG_TOKEN, '***').slice(0, 200)}`); }
   }
+  return sent;
+}
+async function sendAlerts(base, now) {
+  const total = OUTBOX.reduce((n, b) => n + b.items.filter((x) => x.tg !== false).length, 0);
+  const copied = OUTBOX.reduce((n, b) => n + b.items.filter((x) => x.tg === false).length, 0);
+  if (copied) console.log(`Alerts: ${copied} news alert(s) from the news watcher added to the page (already sent by the watcher)`);
+  if (!total) return;
+  const msgs = alertMessages(base);
+  if (!TG_TOKEN || !TG_CHAT) { console.log(`::notice title=Alerts::${total} new alert(s), shown on the site only (Telegram not set up: add TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)`); return; }
+  if (!msgs.length) { console.log(`::notice title=Alerts::${total} new alert(s), none selected for Telegram (switched off on the page, ALERT_TYPES or ALERT_MARKETS)`); return; }
+  const quiet = quietNow(now);
+  const sent = await tgSend(msgs, quiet);
   console.log(`::notice title=Alerts::${total} new alert(s); ${sent} of ${msgs.length} Telegram message(s) sent${quiet ? ' silently (quiet hours)' : ''}`);
 }
 
@@ -2046,6 +2131,163 @@ function summary(out, m, error) {
 // The Actions log of a public repo is public: while the site is locked it only says which markets built.
 const okDetail = (out) => (LOCK_KEY ? '' : ` last=${out.price.last} bias=${out.forecast.bias}`);
 
+// ---------- News watcher (every minute; .github/workflows/newswatch.yml runs `node scripts/update.mjs --watch 5`) ----------
+// The 5-minute build cannot go faster (a 1-minute deploy cadence froze GitHub Pages on 12 Nov 2026), so a separate job
+// checks the news every minute and sends market-moving headlines to Telegram at once. It does not publish the site.
+// Its memory (.newswatch/state.json) is saved to the Actions cache every 5 minutes; the 5-minute build restores the
+// newest copy, reuses the watcher's AI judgments (each headline is judged once) and copies the watcher's alerts into
+// "Recent alerts" without sending them again. Google News is asked gently: each market's main search every minute,
+// its other searches every 3 minutes; after a 429/503 it is left alone for 5 minutes. Logs never show headlines
+// (the repository is public).
+const NEWSWATCH_FILE = process.env.NEWSWATCH_FILE || join(ROOT, '.newswatch', 'state.json');
+const WATCH_V = 1;
+const WATCH_FRESH_MIN = 15;        // the build leaves news alerts to the watcher while the watcher's memory is this recent
+const WATCH_STALE_MIN = 30;        // older memory: the first round only records what is there (no burst of old news)
+const WATCH_MAX_AI = 40;           // headlines per AI request (all markets together)
+let WATCH = {};
+// the build leaves news alerts to the watcher only while it runs with its own AI key (Google)
+const watchFresh = (now) => !!(WATCH.inCharge && WATCH.updatedAt && now - Date.parse(WATCH.updatedAt) < WATCH_FRESH_MIN * 60e3);
+async function loadWatch() {
+  try { const j = JSON.parse(await readFile(NEWSWATCH_FILE, 'utf8')); if (j && j.v === WATCH_V) return j; } catch { /* none yet */ }
+  return null;
+}
+async function saveWatch(S) { await mkdir(dirname(NEWSWATCH_FILE), { recursive: true }); await writeFile(NEWSWATCH_FILE, JSON.stringify(S)); }
+const googleNewsUrl = (q) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=en-US&gl=US&ceid=US:en`;
+
+async function watchRound(S, markets, now, base) {
+  const minute = Math.floor(now / 60e3);
+  const googleOk = !(S.pause.google > now);
+  const feeds = new Map();
+  const feed = (url) => { if (!feeds.has(url)) feeds.set(url, get(url, { timeout: 12000, retries: 0 }).then(parseRss)); return feeds.get(url); };
+  let searches = 0, failed = 0, limited = false;
+  const found = await pool(markets, 3, async ({ m, prof }) => {
+    const all = [];
+    if (googleOk) for (const [i, q] of prof.queries.entries()) {
+      if (i > 0 && (minute + i) % 3) continue;
+      try { all.push(...parseRss(await get(googleNewsUrl(q), { timeout: 12000, retries: 0 }))); searches++; }
+      catch (e) { failed++; if (/HTTP (429|503)/.test(e.message)) limited = true; }
+    }
+    for (const f of prof.directFeeds) {
+      try { all.push(...(await feed(f.url)).map((x) => ({ ...x, source: x.source || f.source, sourceUrl: f.url, direct: true }))); }
+      catch { failed++; }
+    }
+    return cleanItems(all, prof, now);
+  });
+  if (limited) { S.pause.google = now + 5 * 60e3; console.log('::warning title=News watcher::Google News asked us to slow down: searches pause for 5 minutes'); }
+
+  // new headlines: remember them; the first round after a gap only records
+  const seed = !S.seeded;
+  let fresh = 0;
+  found.forEach((items, k) => {
+    const { m } = markets[k];
+    for (const it of items) {
+      const id = `${m.id}|${it._key}`;
+      if (S.seen[id]) continue;
+      S.seen[id] = now;
+      if (seed || S.screened[id] || now - Date.parse(it.publishedAt) > 24 * 36e5) continue;
+      S.pending[id] = { title: it.title, source: it.source, link: it.link, publishedAt: it.publishedAt };
+      fresh++;
+    }
+  });
+  S.seeded = true;
+
+  // one AI request for every waiting headline (newest first)
+  const byId = new Map(markets.map((x) => [x.m.id, x]));
+  const ids = Object.keys(S.pending).sort((a, b) => Date.parse(S.pending[b].publishedAt) - Date.parse(S.pending[a].publishedAt)).slice(0, WATCH_MAX_AI);
+  let judged = 0, model = '', aiErr = '';
+  const results = [];
+  if (ids.length) {
+    const groups = new Map();
+    for (const id of ids) {
+      const mid = id.slice(0, id.indexOf('|'));
+      if (!byId.has(mid)) { delete S.pending[id]; continue; }
+      if (!groups.has(mid)) groups.set(mid, { m: byId.get(mid).m, items: [] });
+      groups.get(mid).items.push({ ...S.pending[id], _id: id, _mid: mid });
+    }
+    // Groq is only a fallback here (its free allowance is for the analyst notes): at most one Groq request per 5 minutes
+    const r = await screenHeadlines([...groups.values()], now, { paused: (k) => S.pause[k] > now || (k.startsWith('groq/') && S.pause.groq > now), onLimit: (k, ms) => { S.pause[k] = now + ms; } });
+    if (r.model && r.model.startsWith('groq/')) S.pause.groq = now + 5 * 60e3;
+    for (const [it, rec] of r.results) { S.screened[it._id] = { ...rec, t: now }; delete S.pending[it._id]; results.push([it, rec]); }
+    judged = r.results.size; model = r.model || ''; aiErr = judged ? '' : r.errors.join(' | ').slice(0, 300);
+    if (judged) S.ai = { model, at: new Date(now).toISOString(), usage: r.usage };
+  }
+
+  // important news -> Telegram, grouped by market
+  const sendNow = new Map();
+  let nAlerts = 0;
+  if (ALERT_TYPES.includes('news')) {
+    const perMarket = {};
+    for (const [it, a] of results.sort((x, y) => Date.parse(x[0].publishedAt) - Date.parse(y[0].publishedAt))) {
+      if (!a.big || a.rel === false) continue;
+      const age = now - Date.parse(it.publishedAt);
+      if (!(age >= -36e5 && age <= ALERT_NEWS_MAX_AGE_H * 36e5)) continue;
+      const mid = it._mid, key = `news:${titleKey(it.title).slice(0, 80)}`;
+      if (S.sent.some((x) => x.id === mid && x.key === key) || (perMarket[mid] || 0) >= ALERT_NEWS_PER_RUN) continue;
+      S.newsT[mid] = (S.newsT[mid] || []).filter((x) => now - Date.parse(x.t) < 12 * 36e5);
+      const w = newsWords(it.title);
+      if (S.newsT[mid].some((x) => newsSimilar(w, newsWords(x.title)))) continue;
+      const x = { t: new Date(now).toISOString(), id: mid, key, title: it.title, text: newsAlertText(it, a, now), link: /^https?:\/\//.test(it.link || '') ? it.link : undefined, lean: Math.sign(a.s) };
+      S.sent.push(x); S.newsT[mid].push({ t: x.t, title: it.title });
+      perMarket[mid] = (perMarket[mid] || 0) + 1; nAlerts++;
+      if (!TG_OFF.has(mid.toUpperCase()) && (!ALERT_MARKETS.length || ALERT_MARKETS.includes(mid.toUpperCase()))) { if (!sendNow.has(mid)) sendNow.set(mid, []); sendNow.get(mid).push(x); }
+    }
+  }
+  const muted = nAlerts - [...sendNow.values()].reduce((n, xs) => n + xs.length, 0);
+  let tgNote = muted ? `, ${muted} for muted markets (page only)` : '';
+  if (sendNow.size) {
+    const parts = [...sendNow].map(([mid, xs]) => `<b>${esc(byId.get(mid).m.name)}</b>\n` + xs.map((x) => `📰 <b>Important news:</b> ${esc(x.text)}${x.link ? ` <a href="${esc(x.link)}">Read</a>` : ''}`).join('\n') + (base ? `\n<a href="${esc(base)}#${encodeURIComponent(mid)}/1d">Open ${esc(mid)}</a>` : ''));
+    if (TG_TOKEN && TG_CHAT) { const quiet = quietNow(now); const n = await tgSend([parts.join('\n\n')], quiet); tgNote += n ? `, sent to Telegram${quiet ? ' silently (quiet hours)' : ''}` : ', Telegram failed'; }
+    else tgNote += ', Telegram not set up';
+  }
+
+  // forget old memory
+  for (const [k, t] of Object.entries(S.seen)) if (now - t > 8 * 864e5) delete S.seen[k];
+  for (const [k, x] of Object.entries(S.screened)) if (now - x.t > 8 * 864e5) delete S.screened[k];
+  for (const [k, x] of Object.entries(S.pending)) if (now - Date.parse(x.publishedAt) > 24 * 36e5) delete S.pending[k];
+  for (const [k, t] of Object.entries(S.pause)) if (t <= now) delete S.pause[k];
+  S.sent = S.sent.filter((x) => now - Date.parse(x.t) < 7 * 864e5);
+  S.updatedAt = new Date(now).toISOString();
+  const waiting = Object.keys(S.pending).length;
+  console.log(`${tzTime(now)} ${seed ? 'first look (recorded only), ' : ''}${searches} searches${googleOk ? '' : ' (Google paused)'}${failed ? `, ${failed} failed` : ''}; ${fresh} new headline(s); ${judged ? `${judged} judged by ${model}` : ids.length ? 'AI unavailable' : 'nothing to judge'}${waiting ? `, ${waiting} waiting` : ''}; ${nAlerts} important${tgNote}`);
+  if (aiErr) console.log(`::warning title=News watcher AI::headlines wait for the next minute - ${aiErr}`);
+}
+
+async function watchMain(minutes) {
+  const t0 = Date.now();
+  const end = t0 + minutes * 60e3 - 15e3;
+  const base = siteUrl();
+  let watch = { markets: [] };
+  try { watch = JSON.parse(await readFile(join(ROOT, 'watchlist.json'), 'utf8')); } catch { /* default */ }
+  for (const id of watch.telegramOff || []) TG_OFF.add(String(id).toUpperCase());
+  const markets = [{ m: NATGAS, prof: GAS_PROFILE }, ...(watch.markets || []).map((m) => ({ m, prof: profileFor(m) }))];
+  if (!GEMINI_KEY) {
+    // nothing to do without the Google key: idle (no searches) so the chain stays alive; the 5-minute build keeps the news alerts
+    console.log('::notice title=News watcher::waiting for the GEMINI_API_KEY secret (free key from aistudio.google.com); until then the 5-minute build sends the news alerts');
+    await sleep(Math.max(0, end - Date.now()));
+    return;
+  }
+  let S = await loadWatch();
+  S = { v: WATCH_V, seen: {}, screened: {}, pending: {}, sent: [], newsT: {}, pause: {}, ...(S || {}) };
+  if (!S.updatedAt || t0 - Date.parse(S.updatedAt) > WATCH_STALE_MIN * 60e3) S.seeded = false;
+  S.inCharge = ALERT_TYPES.includes('news'); // only runs with a Google key; without one the 5-minute build keeps sending news alerts
+  console.log(`News watcher: ${markets.length} markets, ${minutes} min; memory ${S.updatedAt ? `from ${tzTime(Date.parse(S.updatedAt))}` : 'new'}${S.seeded ? '' : ' (first round records only)'}; AI ${NEWS_AI_MODELS.filter((e) => newsModel(e).key).join(', ')}; Telegram ${TG_TOKEN && TG_CHAT ? 'on' : 'off'}`);
+  for (;;) {
+    const now = Date.now();
+    const minute = Math.floor(now / 60e3);
+    if (S.lastMinute === minute) {
+      const next = (minute + 1) * 60e3 + 2e3;
+      if (next > end) break;
+      await sleep(next - now);
+      continue;
+    }
+    S.lastMinute = minute;
+    exhausted.clear(); // limits are tracked with times in S.pause
+    try { await watchRound(S, markets, now, base); }
+    catch (e) { console.log(`::warning title=News watcher::round failed - ${String(e?.message || e).slice(0, 300)}`); }
+    await saveWatch(S);
+  }
+}
+
 async function main() {
   const now = Date.now();
   const base = siteUrl();
@@ -2055,6 +2297,8 @@ async function main() {
   for (const id of watch.telegramOff || []) TG_OFF.add(String(id).toUpperCase());
   const markets = (watch.markets || []).filter((m) => m.provider === 'twelvedata');
   const futures = (watch.markets || []).filter((m) => m.provider === 'cnbc');
+  WATCH = (await loadWatch()) || {};
+  console.log(WATCH.updatedAt ? `News watcher: memory from ${tzTime(Date.parse(WATCH.updatedAt))}${watchFresh(now) ? ' (running: it sends the news alerts)' : ' (stale: this build sends news alerts)'}, ${Object.keys(WATCH.screened || {}).length} headlines judged` : 'News watcher: no memory found (this build sends news alerts)');
   console.log(LOCK_KEY ? '::notice title=Password lock::on - data files are published encrypted' : 'Password lock: off (no SITE_PASSWORD secret)');
   const index = { generatedAt: new Date(now).toISOString(), keyConfigured: !!TD_KEY, maxMarkets: 8, markets: [] };
   try { await loadCalendars(base, now); } catch (e) { console.log(`::warning title=Release schedules::${e.message}`); }
@@ -2091,7 +2335,8 @@ async function main() {
   if (TRACK_UNSAFE) { console.log('::error title=Not published::the forecast log could not be read back from the live site, so this refresh is not deployed (the site keeps its previous data; the next refresh retries)'); process.exitCode = 1; }
 }
 
-main().catch(async (e) => {
+const watchArg = process.argv.indexOf('--watch');
+(watchArg > 0 ? watchMain(Math.max(1, Number(process.argv[watchArg + 1]) || 5)) : main()).catch(async (e) => {
   console.log(`::error title=Build failed::${String(e?.message || e).replace(/\n/g, ' ')}`);
   process.exit(0);
 });
