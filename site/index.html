@@ -1286,10 +1286,8 @@
   /* one-row switches are a touch surface sideways; the page still scrolls up and down over them */
   .eg-sg.eg-sg-row { touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
   .eg-sg.eg-sg-row button { -webkit-tap-highlight-color: transparent; }
-  /* ---------- phones: the top bar comes back when scrolling up, like the tab bar ----------
-     It sticks to the top as a floating capsule. Scrolling down slides it up out of sight; scrolling up (or reaching the
-     top or the end of the page) slides it back. edison.js toggles body.eg-bar-hide and sets --eg-bar-h (its height).
-     It moves by `top`, never by a transform, and its blur sits on ::before: the tab bar is inside it with position: fixed,
+  /* ---------- phones: the top bar sticks as a floating capsule (it folds into the round menu button, see below) ----------
+     It never gets a transform, and its blur sits on ::before: the tab bar is inside it with position: fixed,
      and a transform or a backdrop filter on the bar itself would carry the tab bar along / trap it. */
   @media (max-width: 760px) {
     :root { --eg-bar-top: 8px; }
@@ -1298,13 +1296,29 @@
     .eg-bar::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
       background: var(--glass-float); box-shadow: inset 0 1px 0 var(--glass-hi);
       -webkit-backdrop-filter: var(--glass-blur); backdrop-filter: var(--glass-blur); }
-    body.eg-bar-hide .eg-bar { top: calc(-1 * var(--eg-bar-h, 64px) - 16px); box-shadow: none; }
     /* the tab row and the floating day switches sit under the bar while it shows, and move up with it */
     .eg-tabhead { transition: top .38s cubic-bezier(.32, .72, 0, 1), background-color .2s ease, box-shadow .2s ease; }
     .pc-hz { transition: top .38s cubic-bezier(.32, .72, 0, 1); }
     /* while the bar shows over the stuck tab row, the strip behind and under it gets the row's glass, so no page text peeks between */
     .eg-tabhead.stuck::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: var(--eg-stick, 0px); background: var(--glass-solid); pointer-events: none; } /* solid: a blur nested in the row's blur is not reliable */
   }
+  /* ---------- top bar folds into a round menu button away from the top of the page (edison.js: body.eg-bar-min) ----------
+     The bar shrinks to a 46px circle on the left (the floating switches that appear while scrolling sit on the right),
+     the menu button opens it again.
+     Width animates (no transform: the phone tab bar is position: fixed inside the bar). The phone tab bar stays put. */
+  .eg-bar { box-sizing: border-box; width: 100%; margin-right: auto;
+    transition: width .38s cubic-bezier(.32, .72, 0, 1), padding .38s cubic-bezier(.32, .72, 0, 1), border-radius .38s ease, top .38s cubic-bezier(.32, .72, 0, 1), background-color .25s ease, border-color .2s ease, box-shadow .2s ease; }
+  .eg-burger { display: none; }
+  body.eg-bar-min .eg-bar { width: 46px; height: 46px; padding: 0; gap: 0; flex-wrap: nowrap; justify-content: center; overflow: hidden; border-radius: 999px; }
+  body.eg-bar-min .eg-bar > :not(.eg-burger):not(.eg-nav) { display: none; }
+  @media (min-width: 761px) { body.eg-bar-min .eg-bar > .eg-nav { display: none; } } /* computers: the main nav is inside the bar */
+  body.eg-bar-min .eg-burger { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; margin: 0; border: 0; border-radius: 50%; background: transparent; color: var(--fg); cursor: pointer; -webkit-tap-highlight-color: transparent;
+    animation: eg-burger-in .28s cubic-bezier(.32, .72, 0, 1) .1s both; }
+  .eg-burger svg { width: 22px; height: 22px; }
+  .eg-burger:hover { background: color-mix(in srgb, var(--fg) 8%, transparent); }
+  .eg-burger:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @keyframes eg-burger-in { from { opacity: 0; scale: .6; rotate: -90deg; } to { opacity: 1; scale: 1; rotate: 0deg; } }
+  @media (prefers-reduced-motion: reduce) { .eg-bar { transition: none; } body.eg-bar-min .eg-burger { animation: none; } }
 </style>
 </head>
 <body data-view="market">
@@ -1334,6 +1348,7 @@
     <a class="btn tg-btn" id="tg" href="#" target="_blank" rel="noopener" role="switch" aria-checked="false" hidden><span class="sw" aria-hidden="true"></span><span id="tg-lbl">Telegram</span></a>
     <button class="btn theme-btn" id="theme" type="button" aria-label="Colour theme"></button>
     <button class="btn icon" id="lock-btn" type="button" title="Forget the password on this device" aria-label="Lock the site" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
+    <button type="button" class="eg-burger" id="eg-burger" aria-label="Show the top bar" aria-expanded="true" title="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
   </header>
 
   <nav class="wl" id="wl" aria-label="Watchlist"></nav>
@@ -1729,7 +1744,7 @@
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
 <script src="app.js?v=17"></script>
-<script src="edison.js?v=37"></script>
+<script src="edison.js?v=38"></script>
 <script src="pwa.js?v=1"></script>
 </body>
 </html>
