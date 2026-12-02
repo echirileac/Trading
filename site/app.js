@@ -390,21 +390,19 @@
     $('method').textContent = DATA.method;
   }
 
-  // Model lean as a gauge centred on 50/50: one readout ("52% higher · about a coin flip"), a marker for where the
-  // chance of a higher close sits, the 45-55% coin-flip band shaded, and a fill from the centre to the marker.
+  // Model lean on the shared gauge: centred on 50/50, marker at the chance of a higher close, fill from the centre
+  // (coloured only outside the 45-55% coin-flip band), one readout ("52% higher · about a coin flip").
   function drawLean(pUp) {
     const g = $('lean-g'), read = $('lean-read');
-    if (pUp == null || !isFinite(pUp)) { g.hidden = true; read.textContent = ''; return; }
+    if (pUp == null || !isFinite(pUp)) { g.replaceChildren(); g.hidden = true; read.textContent = ''; return; }
     g.hidden = false;
     const up = Math.round(100 * pUp), dn = 100 - up, d = pUp - 0.5, side = d > 0 ? 'up' : d < 0 ? 'down' : 'flat';
-    const strength = Math.abs(d) < 0.05 ? 'about a coin flip' : Math.abs(d) < 0.15 ? 'slight lean' : 'clear lean';
+    const flip = Math.abs(d) < 0.05, strength = flip ? 'about a coin flip' : Math.abs(d) < 0.15 ? 'slight lean' : 'clear lean';
     const lead = up === dn ? '50 / 50' : up > dn ? `${up}% higher` : `${dn}% lower`;
-    read.replaceChildren(el('b', { class: Math.abs(d) < 0.05 ? '' : side }, lead), document.createTextNode(` · ${strength}`));
-    const pos = Math.min(99, Math.max(1, 100 * pUp)), fill = $('lean-fill');
-    $('lean-mk').style.left = pos + '%';
-    fill.className = 'fill ' + (Math.abs(d) < 0.05 ? '' : side);
-    fill.style.left = Math.min(50, pos) + '%'; fill.style.width = Math.abs(pos - 50) + '%';
-    g.setAttribute('aria-label', `Model lean: ${up}% chance of a higher close, ${dn}% lower, ${strength}`);
+    read.replaceChildren(el('b', { class: flip ? '' : side }, lead), document.createTextNode(` · ${strength}`));
+    g.replaceChildren(gauge({ pos: 100 * pUp, fill: flip ? 'flat' : side,
+      labels: [[25, 'lower', 'end'], [50, 'coin flip', 'mid'], [75, 'higher', 'end']],
+      aria: `Model lean: ${up}% chance of a higher close, ${dn}% lower, ${strength}` }));
     g.title = `${dn}% lower · ${up}% higher`;
   }
 
@@ -992,9 +990,7 @@
       top.append(el('b', {}, names[k]), el('span', { class: s.ready ? cls(dirOf[s.label]) : 'flat' }, s.ready ? `${word[s.label]} (${s.score > 0 ? '+' : ''}${s.score.toFixed(2)})` : 'Building history'));
       box.append(top);
       if (s.ready) {
-        const bar = el('div', { class: 'dbar' }), w = Math.min(1, Math.abs(s.score)) * 50, i = el('i');
-        i.style.width = w + '%'; i.style.left = s.score >= 0 ? '50%' : (50 - w) + '%'; i.style.background = s.score >= 0 ? 'var(--up)' : 'var(--down)';
-        bar.append(i); box.append(bar);
+        box.append(scoreGauge(s.score, names[k]));
       }
       box.append(el('div', { class: 'sig-detail' }, s.text || ''));
       if (s.ready) {
@@ -1163,10 +1159,7 @@
       const row = el('div', { class: 'sig' });
       const top = el('div', { class: 'sig-top' });
       top.append(el('span', {}, `${s.name} · ${s.id === 'mtf' && !s.weight ? 'not counted' : Math.round(s.weight * 100) + '%'}`), el('span', { class: cls(s.value) }, (s.value > 0 ? '+' : '') + s.value.toFixed(2)));
-      const bar = el('div', { class: 'dbar' });
-      const w = Math.abs(s.value) * 50;
-      const i = el('i'); i.style.width = w + '%'; i.style.left = s.value >= 0 ? '50%' : (50 - w) + '%'; i.style.background = s.value >= 0 ? 'var(--up)' : 'var(--down)';
-      bar.append(i);
+      const bar = scoreGauge(s.value, s.name);
       // RSI: the gauge shows both where RSI sits and whether it counts (the value on the right is what it adds)
       row.append(top, s.gauge ? rsiGauge(s.gauge) : bar, el('div', { class: 'sig-detail' }, s.detail));
       // has this signal earned its weight? right-direction rate in the backtest and in the published log, for the selected horizon
@@ -1181,20 +1174,39 @@
     }
   }
 
+  // ---------- gauges: one style for every "where does it sit / which way" bar ----------
+  // 10px rounded track, a marker pill at the reading, shaded named zones, scale labels under the track.
+  // pos: 0-100 along the track. zones: [[from, to, 'lo'|'hi'|'']]. fill: 'up' | 'down' | 'flat' draws a bar from the
+  // centre to the marker (green / red / grey) for readings that go both ways; leave it out for a marker only. labels: [[pos, text, 'end'|'mid'|'']].
+  function gauge({ pos, zones = [], fill = '', labels = [], out = false, aria = '' }) {
+    const p = Math.min(100, Math.max(0, pos));
+    const box = el('div', { class: 'gauge' + (out ? ' out' : ''), role: 'img', 'aria-label': aria });
+    const tr = el('div', { class: 'gauge-t' + (fill ? ' mid' : '') });
+    for (const [a, b, c] of zones) { const z = el('i', { class: 'z ' + (c || '') }); z.style.left = a + '%'; z.style.width = (b - a) + '%'; tr.append(z); }
+    if (fill && Math.abs(p - 50) > 0.05) {
+      const f = el('i', { class: 'f ' + fill });
+      f.style.left = Math.min(50, p) + '%'; f.style.width = Math.abs(p - 50) + '%'; tr.append(f);
+    }
+    const mk = el('b'); mk.style.left = p + '%'; tr.append(mk);
+    const sc = el('div', { class: 'gauge-s', 'aria-hidden': 'true' });
+    for (const [x, t, c] of labels) { const e = el('span', c ? { class: c } : {}, t); e.style.left = x + '%'; sc.append(e); }
+    box.append(tr, sc);
+    return box;
+  }
+  // A reading from -1 (bearish) to +1 (bullish): fill from the centre, coloured only when it actually points a way.
+  function scoreGauge(v, name, opts = {}) {
+    const x = Math.max(-1, Math.min(1, v || 0)), dead = opts.dead || 0;
+    return gauge({ pos: 50 + 50 * x, fill: Math.abs(x) > dead ? (x > 0 ? 'up' : 'down') : 'flat',
+      labels: opts.labels || [[25, 'bearish', 'end'], [50, '0'], [75, 'bullish', 'end']],
+      aria: opts.aria || `${name}: ${x > 0 ? '+' : ''}${x.toFixed(2)} on a −1 (bearish) to +1 (bullish) scale` });
+  }
   // RSI on a 0-100 scale: the neutral zone in the middle (counts as 0), the overbought / oversold ends shaded, a marker at
   // today's reading. Built from the forecast's own numbers (gauge: { v, lo, hi }).
   function rsiGauge(g) {
     const out = g.v < g.lo || g.v > g.hi;
-    const box = el('div', { class: 'rsi-g' + (out ? ' out' : ''), role: 'img', 'aria-label': `RSI ${g.v} on a 0 to 100 scale; neutral zone ${g.lo} to ${g.hi}${out ? ', outside it' : ', inside it'}` });
-    const tr = el('div', { class: 'rsi-t' });
-    const z = (a, b, c) => { const e = el('i', { class: c }); e.style.left = a + '%'; e.style.width = (b - a) + '%'; return e; };
-    tr.append(z(0, g.lo, 'lo'), z(g.hi, 100, 'hi'));
-    const mk = el('b'); mk.style.left = Math.min(100, Math.max(0, g.v)) + '%'; tr.append(mk);
-    const sc = el('div', { class: 'rsi-s' });
-    const lab = (x, t, c) => { const e = el('span', c ? { class: c } : {}, t); e.style.left = x + '%'; return e; };
-    sc.append(lab(g.lo / 2, 'oversold', 'end'), lab(g.lo, String(g.lo)), lab((g.lo + g.hi) / 2, 'neutral zone', 'mid'), lab(g.hi, String(g.hi)), lab((100 + g.hi) / 2, 'overbought', 'end'));
-    box.append(tr, sc);
-    return box;
+    return gauge({ pos: g.v, out, zones: [[0, g.lo, 'lo'], [g.hi, 100, 'hi']],
+      labels: [[g.lo / 2, 'oversold', 'end'], [g.lo, String(g.lo)], [(g.lo + g.hi) / 2, 'neutral zone', 'mid'], [g.hi, String(g.hi)], [(100 + g.hi) / 2, 'overbought', 'end']],
+      aria: `RSI ${g.v} on a 0 to 100 scale; neutral zone ${g.lo} to ${g.hi}${out ? ', outside it' : ', inside it'}` });
   }
 
   // ---------- levels ----------
@@ -1637,7 +1649,7 @@
   window.MW = {
     state: mwState, peek, select: (id) => select(id), openSearch, issueUrl, render: () => render(),
     setLines: (arr) => { EXTRA_LINES = Array.isArray(arr) ? arr : []; applyExtraLines(); },
-    chartView: () => pcView(), fmt: (v, d) => fmtNum(v, d), usd: (v, d) => usd(v, d), ago, dayName
+    chartView: () => pcView(), gauge, scoreGauge, fmt: (v, d) => fmtNum(v, d), usd: (v, d) => usd(v, d), ago, dayName
   };
 
   setTabs();
