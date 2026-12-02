@@ -68,7 +68,7 @@
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => movePill(true));
 
   // ---------- phones: the bottom tab bar is always shown; it shrinks while scrolling down, grows while scrolling up ----------
-  // The top bar (all screen sizes): away from the top of the page it folds into a round menu button on the right, whichever
+  // The top bar (all screen sizes): away from the top of the page it folds into a round menu button on the left, whichever
   // way you scroll; the button opens the full bar again (until the next scroll down, a tap outside it or Esc), and the
   // full bar comes back on its own near the top. The script only switches body.eg-bar-min (after 24 px down, so small
   // wobbles do nothing); the folding itself is a CSS transition. A keyboard user inside the bar keeps it open.

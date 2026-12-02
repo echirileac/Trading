@@ -1303,9 +1303,10 @@
     .eg-tabhead.stuck::before { content: ''; position: absolute; left: 0; right: 0; bottom: 100%; height: var(--eg-stick, 0px); background: var(--glass-solid); pointer-events: none; } /* solid: a blur nested in the row's blur is not reliable */
   }
   /* ---------- top bar folds into a round menu button away from the top of the page (edison.js: body.eg-bar-min) ----------
-     The bar shrinks to a 44px circle on the right (controls live on the right), the menu button opens it again.
+     The bar shrinks to a 46px circle on the left (the floating switches that appear while scrolling sit on the right),
+     the menu button opens it again.
      Width animates (no transform: the phone tab bar is position: fixed inside the bar). The phone tab bar stays put. */
-  .eg-bar { box-sizing: border-box; width: 100%; margin-left: auto;
+  .eg-bar { box-sizing: border-box; width: 100%; margin-right: auto;
     transition: width .38s cubic-bezier(.32, .72, 0, 1), padding .38s cubic-bezier(.32, .72, 0, 1), border-radius .38s ease, top .38s cubic-bezier(.32, .72, 0, 1), background-color .25s ease, border-color .2s ease, box-shadow .2s ease; }
   .eg-burger { display: none; }
   body.eg-bar-min .eg-bar { width: 46px; height: 46px; padding: 0; gap: 0; flex-wrap: nowrap; justify-content: center; overflow: hidden; border-radius: 999px; }
