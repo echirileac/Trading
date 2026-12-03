@@ -159,9 +159,9 @@
 
   const wlTick = (m) => (m.id === 'NATGAS' ? 'NATGAS' : m.symbol || m.name);
   const wlSub = (m) => (m.id === 'NATGAS' ? 'Henry Hub natural gas' : m.name || '');
-  const wlOff = () => { // same crossed bell as the tiles' "Telegram off" tag
+  const wlOff = () => { // same filled crossed bell as the tiles' "Telegram off" tag (Material "notifications_off", Apache-2.0)
     const off = el('span', { class: 'wl-off', title: 'Telegram alerts are off for this market', role: 'img', 'aria-label': 'Telegram off' });
-    off.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/></svg>';
+    off.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 18.69 7.84 6.14 5.27 3.49 4 4.76l2.8 2.8v.01c-.52.99-.8 2.16-.8 3.42v5l-2 2v1h13.73l2 2L21 19.72l-1-1.03zM12 22c1.11 0 2-.89 2-2h-4c0 1.11.89 2 2 2zm6-7.32V11c0-3.08-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68c-.15.03-.29.08-.42.12-.1.03-.2.07-.3.11h-.01c-.01 0-.01 0-.02.01-.23.09-.46.2-.68.31 0 0-.01 0-.01.01L18 14.68z"/></svg>';
     return off;
   };
   const wlChg = (m) => { // " today" sits in its own span: the phone dropdown drops it to keep rows compact

@@ -15,7 +15,8 @@
     return n;
   };
   const svgIcon = (inner, cls) => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.setAttribute('fill', 'none'); s.setAttribute('stroke', 'currentColor'); s.setAttribute('stroke-width', '1.8'); s.setAttribute('stroke-linecap', 'round'); if (cls) s.setAttribute('class', cls); s.innerHTML = inner; return s; };
-  const BELL_OFF = '<path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/>';
+  // filled crossed bell (Material "notifications_off", Apache-2.0); also used by app.js's market strip
+  const BELL_OFF_SVG = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M20 18.69 7.84 6.14 5.27 3.49 4 4.76l2.8 2.8v.01c-.52.99-.8 2.16-.8 3.42v5l-2 2v1h13.73l2 2L21 19.72l-1-1.03zM12 22c1.11 0 2-.89 2-2h-4c0 1.11.89 2 2 2zm6-7.32V11c0-3.08-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68c-.15.03-.29.08-.42.12-.1.03-.2.07-.3.11h-.01c-.01 0-.01 0-.02.01-.23.09-.46.2-.68.31 0 0-.01 0-.01.01L18 14.68z"/></svg>';
   let S = MW.state();
   const nameOf = (m) => (!m ? '' : m.id === 'NATGAS' ? 'NATGAS' : m.name || m.id);
   const dirOf = (x) => (x > 0.15 ? 1 : x < -0.15 ? -1 : 0);
@@ -1029,7 +1030,7 @@
       nm.append(el('div', { class: 'nm' }, nameOf(m)), el('div', { class: 'sb' }, `${m.id === 'NATGAS' ? 'Henry Hub' : [m.symbol, m.exchange].filter(Boolean).join(' · ')}${m.market ? ' · ' + (m.market === 'open' ? 'open' : m.market === 'break' ? 'daily break' : 'closed') : ''}`));
       t1.append(nm);
       // Telegram muted: a design-system tag with words, not a bare crossed bell (turn it back on from the market's page)
-      if (m.tgOff) { const mu = el('span', { class: 'pill eg-tgoff', title: 'Telegram alerts are off for this market. Turn them on from its page.' }); mu.append(svgIcon(BELL_OFF), 'Telegram off'); t1.append(mu); }
+      if (m.tgOff) { const mu = el('span', { class: 'pill eg-tgoff', title: 'Telegram alerts are off for this market. Turn them on from its page.' }); mu.insertAdjacentHTML('beforeend', BELL_OFF_SVG); mu.append('Telegram off'); t1.append(mu); }
       b.append(t1);
       if (m.last == null) {
         b.append(el('div', { class: 'sb' }, m.error ? 'No data: ' + m.error : 'Preparing: data appears within a few minutes.'));
