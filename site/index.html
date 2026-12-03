@@ -142,8 +142,7 @@
   .wl-card .b, .wl-card .s, .wl-card .f { display: none; }
   .wl-card .p { font-size: 14px; font-weight: 400; display: inline; }
   .wl-card .c { font-size: 12px; }
-  .wl-add { flex: 0 0 auto; min-width: 120px; border: 1px dashed var(--ctl); background: transparent; color: var(--muted); border-radius: 0; font: 500 13px var(--font); cursor: pointer; padding: 0 16px; }
-  .wl-add:hover, .wl-card:hover { border-color: var(--accent); }
+  .wl-card:hover { border-color: var(--accent); }
 
   /* search (opens over the page) */
   .search { display: none; }
@@ -830,7 +829,7 @@
     /* containers */
     .card, .eg-bar, .eg-tile, .lock form, .search.open, .eg-tour { border-radius: var(--r); }
     .eg-panel > .card { border-radius: 0; }
-    .banner, .wl-card, .wl-add { border-radius: 20px; }
+    .banner, .wl-card { border-radius: 20px; }
     .eg-menu { border-radius: 22px; }
     .eg-menu a, .eg-menu button { border-radius: 16px; } /* 22 - 6 padding */
     /* inside a card: concentric, minimum 12-14px */
@@ -849,7 +848,7 @@
      square where it meets the screen edge. */
   @media (min-width: 761px) {
     :root { --r: 8px; }
-    .card, .eg-bar, .eg-tile, .lock form, .search.open, .eg-tour, .eg-menu, .banner, .wl-card, .wl-add { border-radius: 8px; }
+    .card, .eg-bar, .eg-tile, .lock form, .search.open, .eg-tour, .eg-menu, .banner, .wl-card { border-radius: 8px; }
     .eg-panel > .card { border-radius: 0; }
     .btn, .chips button, .eg-filter button, .bias, .chip, .pill, .filters button, .rk-lines button, .eg-tgl > a, .eg-msel,
     .seg, .eg-seg, #pc-view, .rk-form .chips, .eg-more summary,
@@ -1752,7 +1751,7 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 <script src="edison.js?v=40"></script>
 <script src="pwa.js?v=1"></script>
 </body>
