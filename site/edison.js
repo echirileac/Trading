@@ -1028,7 +1028,8 @@
       const t1 = el('div', { class: 't1' }), nm = el('div');
       nm.append(el('div', { class: 'nm' }, nameOf(m)), el('div', { class: 'sb' }, `${m.id === 'NATGAS' ? 'Henry Hub' : [m.symbol, m.exchange].filter(Boolean).join(' · ')}${m.market ? ' · ' + (m.market === 'open' ? 'open' : m.market === 'break' ? 'daily break' : 'closed') : ''}`));
       t1.append(nm);
-      if (m.tgOff) { const mu = el('span', { class: 'muted', title: 'Telegram alerts off for this market' }); mu.append(svgIcon(BELL_OFF)); mu.append(el('span', { class: 'sr' }, '')); mu.setAttribute('aria-label', 'Telegram off'); t1.append(mu); }
+      // Telegram muted: a design-system tag with words, not a bare crossed bell (turn it back on from the market's page)
+      if (m.tgOff) { const mu = el('span', { class: 'pill eg-tgoff', title: 'Telegram alerts are off for this market. Turn them on from its page.' }); mu.append(svgIcon(BELL_OFF), 'Telegram off'); t1.append(mu); }
       b.append(t1);
       if (m.last == null) {
         b.append(el('div', { class: 'sb' }, m.error ? 'No data: ' + m.error : 'Preparing: data appears within a few minutes.'));

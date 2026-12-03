@@ -180,8 +180,9 @@
       const b = el('button', { class: 'wl-card', type: 'button', 'aria-current': String(m.id === CUR_ID) });
       const biasCol = m.score > 0.15 ? 'var(--up)' : m.score < -0.15 ? 'var(--down)' : 'var(--muted)';
       const dot = el('span', { class: 'b' }); dot.style.background = biasCol;
-      const name = el('div', { class: 'n' }); name.append(dot, document.createTextNode(m.id === 'NATGAS' ? 'NATGAS' : m.name));
-      if (m.tgOff) name.append(el('span', { title: 'Telegram alerts off for this market', 'aria-label': 'Telegram alerts off' }, ' 🔕'));
+      const name = el('div', { class: 'n' }); name.append(dot);
+      if (m.tgOff) { const off = el('span', { class: 'wl-off', title: 'Telegram alerts are off for this market', role: 'img', 'aria-label': 'Telegram off' }); off.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 9-5.2M18 11v5l2 2H8"/><path d="M10 21h4M3 3l18 18"/></svg>'; name.append(off); } // same crossed bell as the tiles' "Telegram off" tag, before the name so a long name's ellipsis never hides it
+      name.append(document.createTextNode(m.id === 'NATGAS' ? 'NATGAS' : m.name));
       const dec = m.decimals ?? 3;
       b.append(name, el('div', { class: 's' }, m.id === 'NATGAS' ? 'Henry Hub' : m.symbol),
         el('div', { class: 'p' }, m.last != null ? fmtNum(m.last, dec) : (m.error ? 'No data' : '…')),
