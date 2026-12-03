@@ -1217,7 +1217,7 @@
 
   // ---------- first-visit tour ----------
   const TOUR = [
-    ['Welcome to Edison Growth', 'Every market in four places: Markets, Market, Alerts and Track record. Pick one from the top bar (the bottom bar on phones).'],
+    ['Welcome to Edison Growth', 'Every market in four places: Watchlist, Market, Alerts and Track record. Pick one from the top bar (the bottom bar on phones).'],
     ['The range comes first', 'The forecast leads with the likely range, where about 68% of closes land. The model\'s up/down lean is a small line under it: it has been right about half the time, so treat it as context.'],
     ['Plan a trade', 'Plan a trade opens the risk helper beside the chart. Your inputs stay in this browser. Entry, stop and target are drawn on the Forecast view of the chart.']
   ];
