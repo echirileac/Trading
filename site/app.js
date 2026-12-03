@@ -1016,7 +1016,7 @@
     $('tf-verdict').textContent = v.title; $('tf-verdict').className = 'bias ' + cls(v.dir);
     $('tf-text').textContent = v.text;
     const names = { '15m': '15 minutes', '1h': '1 hour', '1d': '1 day' }, step = { '15m': 15 * 60e3, '1h': 36e5 };
-    const word = { up: '▲ Up', down: '▼ Down', side: '◆ Sideways' }, dirOf = { up: 1, down: -1, side: 0 };
+    const word = { up: 'Up', down: 'Down', side: 'Sideways' };
     const rate = (r) => `${Math.round(100 * r[0] / r[1])}% of ${r[1]}`;
     // when a pattern was completed: the close of its bar, in this browser's time (the date for daily bars)
     const when = (k, p) => (k === '1d' ? 'on ' + new Date(p.t).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
@@ -1024,9 +1024,9 @@
     const grid = $('tf-grid'); grid.replaceChildren();
     for (const k of ['15m', '1h', '1d']) {
       const s = t.tfs[k]; if (!s) continue;
-      const box = el('div', { class: 'tf' }), top = el('div', { class: 'tf-top' });
-      top.append(el('b', {}, names[k]), el('span', { class: s.ready ? cls(dirOf[s.label]) : 'flat' }, s.ready ? `${word[s.label]} (${s.score > 0 ? '+' : ''}${s.score.toFixed(2)})` : 'Building history'));
-      box.append(top);
+      // same row as "What the model sees": name · direction, the score on the right, the shared -1..+1 gauge
+      const box = el('div', { class: 'tf sig' });
+      box.append(sigTop(s.ready ? `${names[k]} · ${word[s.label]}` : names[k], s.ready ? s.score : null, 'Building history'));
       if (s.ready) {
         box.append(scoreGauge(s.score, names[k]));
       }
@@ -1189,14 +1189,20 @@
   }
 
   // ---------- signals ----------
+  // The heading of one reading in "What the model sees": name on the left, the -1..+1 value on the right in its colour.
+  // The Timeframes tab uses the same row (sigTop + scoreGauge) so both lists look alike. v = null shows `alt` instead.
+  function sigTop(name, v, alt = '') {
+    const top = el('div', { class: 'sig-top' });
+    top.append(el('span', {}, name), v == null ? el('span', { class: 'flat' }, alt) : el('span', { class: cls(v) }, (v > 0 ? '+' : '') + v.toFixed(2)));
+    return top;
+  }
   function drawSignals() {
     const f = DATA.forecast;
     $('score-note').textContent = `Combined score ${f.score > 0 ? '+' : ''}${f.score.toFixed(2)} on a −1 (bearish) to +1 (bullish) scale. Daily volatility ${(f.sigmaDaily * 100).toFixed(1)}%.`;
     const box = $('signals'); box.replaceChildren();
     for (const s of f.signals) {
       const row = el('div', { class: 'sig' });
-      const top = el('div', { class: 'sig-top' });
-      top.append(el('span', {}, `${s.name} · ${s.id === 'mtf' && !s.weight ? 'not counted' : Math.round(s.weight * 100) + '%'}`), el('span', { class: cls(s.value) }, (s.value > 0 ? '+' : '') + s.value.toFixed(2)));
+      const top = sigTop(`${s.name} · ${s.id === 'mtf' && !s.weight ? 'not counted' : Math.round(s.weight * 100) + '%'}`, s.value);
       const bar = scoreGauge(s.value, s.name);
       // RSI: the gauge shows both where RSI sits and whether it counts (the value on the right is what it adds)
       row.append(top, s.gauge ? rsiGauge(s.gauge) : bar, el('div', { class: 'sig-detail' }, s.detail));
