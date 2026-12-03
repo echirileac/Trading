@@ -1480,6 +1480,94 @@
     sync();
   }
 
+  // ---------- loading skeletons: shown only while a market's data is on its way ----------
+  // A switch that answers within SK_DELAY never shows one (no flash); once shown it stays at least SK_MIN so it does not blink.
+  // The real content is hidden (not removed) under it and redrawn when it comes back, so charts are measured at their real size.
+  const SK_DELAY = 150, SK_MIN = 350;
+  const sk = (w, h, cls) => { const i = el('i', { class: 'sk' + (cls ? ' ' + cls : '') }); i.style.width = w; i.style.height = h + 'px'; return i; };
+  const skRow = (cls, ...kids) => { const d = el('div', { class: cls }); d.append(...kids); return d; };
+  const times = (n, f) => Array.from({ length: n }, (_, i) => f(i));
+  const SK_KINDS = {
+    hero: () => [sk('min(200px, 55%)', 26), sk('min(220px, 70%)', 44, 'sk-big'), sk('min(130px, 40%)', 16), sk('min(170px, 50%)', 12)],
+    fc: () => [
+      skRow('sk-ranges', skRow('sk-col', sk('150px', 12), sk('min(230px, 70vw)', 44, 'sk-big')), skRow('sk-col', sk('100px', 12), sk('150px', 24)), skRow('sk-col', sk('60px', 12), sk('120px', 24))),
+      sk('100%', 56, 'sk-block'),
+      skRow('sk-line', sk('84px', 13), sk('72px', 24, 'sk-pill'), sk('min(180px, 30%)', 8)),
+    ],
+    news: () => [skRow('sk-filter', ...times(4, (i) => sk(['48px', '88px', '72px', '96px'][i], 32, 'sk-pill'))), ...times(5, (i) => skRow('sk-li', sk(['94%', '86%', '90%', '78%', '88%'][i], 15), sk(['62%', '48%', '70%', '40%', '56%'][i], 15), sk('min(160px, 40%)', 11)))],
+    tf: () => [skRow('sk-line', sk('180px', 16), sk('72px', 24, 'sk-pill')), sk('90%', 13), skRow('sk-grid', ...times(3, () => skRow('sk-col', sk('40%', 14), sk('100%', 10), sk('100%', 10), sk('70%', 10))))],
+    levels: () => [sk('80%', 13), ...times(6, (i) => skRow('sk-tr', sk(['70px', '84px', '60px', '96px', '76px', '64px'][i], 14), sk('80px', 14), sk('56px', 14)))],
+    events: () => [sk('70%', 13), ...times(3, (i) => skRow('sk-li sk-ev', sk('150px', 14), sk(['50%', '38%', '44%'][i], 14)))],
+    sources: () => [sk('75%', 13), ...times(5, (i) => skRow('sk-src', sk('10px', 10, 'sk-dot'), sk(['62%', '48%', '70%', '54%', '40%'][i], 14)))],
+    ai: () => [sk('100%', 13), sk('96%', 13), sk('88%', 13), sk('60%', 13), sk('190px', 40, 'sk-btn')],
+    session: () => [sk('85%', 12), sk('100%', 52, 'sk-block')],
+    signals: () => [sk('80%', 12), ...times(5, (i) => skRow('sk-col sk-sig', sk(['40%', '52%', '36%', '46%', '30%'][i], 12), sk('100%', 8)))],
+    track: () => [sk('70%', 12), ...times(5, () => sk('100%', 20))],
+    tfside: () => [skRow('sk-line sk-between', sk('110px', 18), sk('150px', 26, 'sk-pill')), skRow('sk-grid sk-grid3', ...times(3, () => sk('100%', 56, 'sk-block')))],
+  };
+  const SK_AT = () => [
+    [document.querySelector('.eg-hero-l'), 'hero'], [$('eg-fc'), 'fc'],
+    [$('p-news'), 'news'], [$('p-tf'), 'tf'], [$('p-levels'), 'levels'], [$('p-events'), 'events'], [$('p-sources'), 'sources'],
+    [$('ai-card'), 'ai'], [$('intra') && $('intra').closest('.card'), 'session'], [$('signals') && $('signals').closest('.card'), 'signals'], [$('fc-tf') && $('fc-tf').closest('.card'), 'tfside'],
+    [$('eg-trv'), 'track'], [$('track-card'), 'track'],
+  ];
+  let skBuilt = false;
+  function buildSkel() {
+    if (skBuilt) return; skBuilt = true;
+    for (const [box, kind] of SK_AT()) {
+      if (!box) continue;
+      box.dataset.skel = kind;
+      const wrap = el('div', { class: 'eg-sk eg-sk-' + kind, 'aria-hidden': 'true' });
+      wrap.append(...SK_KINDS[kind]());
+      const head = box.querySelector(':scope > .fc-head, :scope > h2');
+      if (head) head.after(wrap); else box.prepend(wrap);
+    }
+    const hero = document.querySelector('.eg-sk-hero');
+    if (hero) hero.before(el('p', { class: 'sr eg-sk eg-sk-sr', role: 'status' }));
+  }
+  const SKEL = { on: false, at: 0, timer: 0, want: null, shown: null };
+  function showSkel() {
+    buildSkel();
+    const m = S.INDEX && S.INDEX.markets && S.INDEX.markets.find((x) => x.id === SKEL.want);
+    const sr = document.querySelector('.eg-sk-sr'); if (sr) sr.textContent = `Loading ${m ? nameOf(m) : 'market'}…`;
+    document.body.classList.remove('nodata'); // the previous market had no data: its hidden cards hold the skeleton too; app.js sets it again if this one has none
+    document.body.classList.add('eg-loading');
+    SKEL.on = true; SKEL.at = Date.now();
+  }
+  function hideSkel() {
+    if (!SKEL.on) return;
+    SKEL.on = false;
+    document.body.classList.remove('eg-loading');
+    const sr = document.querySelector('.eg-sk-sr'); if (sr) sr.textContent = '';
+    if (!calm.matches) { document.body.classList.add('eg-revealed'); setTimeout(() => document.body.classList.remove('eg-revealed'), 320); }
+    requestAnimationFrame(() => MW.render()); // charts, gauges and the levels picture were drawn while hidden: draw them at their real size
+  }
+  document.addEventListener('mw:loading', (e) => {
+    const id = e.detail && e.detail.id;
+    if (id === SKEL.shown) return; // the regular refresh of the market already on screen: nothing to wait for
+    clearTimeout(SKEL.timer); SKEL.want = id;
+    if (!SKEL.on) SKEL.timer = setTimeout(showSkel, SKEL.shown == null ? 0 : SK_DELAY);
+  });
+  document.addEventListener('mw:loaded', (e) => {
+    const id = e.detail && e.detail.id;
+    if (id !== MW.state().CUR_ID) return; // another market was picked meanwhile: keep waiting for that one
+    SKEL.shown = id; clearTimeout(SKEL.timer);
+    if (!SKEL.on) return;
+    clearTimeout(SKEL.timer);
+    SKEL.timer = setTimeout(() => { if (SKEL.want === id) hideSkel(); }, Math.max(0, SKEL.at + SK_MIN - Date.now()));
+  });
+  // the page's first fetch started before this file ran
+  if (!S.DATA) { SKEL.want = S.CUR_ID; showSkel(); } else SKEL.shown = S.CUR_ID;
+
+  // Watchlist tiles before the market list arrives
+  if (!$('eg-tiles').children.length) {
+    $('eg-tiles').append(...times(4, () => {
+      const t = el('div', { class: 'eg-tile eg-tile-sk', 'aria-hidden': 'true' });
+      t.append(skRow('sk-line sk-between', skRow('sk-col', sk('120px', 16), sk('150px', 11)), sk('64px', 24, 'sk-pill')), sk('110px', 30, 'sk-big'), sk('100%', 8), sk('70%', 12));
+      return t;
+    }));
+  }
+
   // ---------- react to the shared code ----------
   let firstRender = true;
   document.addEventListener('mw:render', (e) => {
