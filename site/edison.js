@@ -1009,7 +1009,6 @@
     document.querySelectorAll('.eg-seg [data-mv]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mv === MV)));
     $('eg-tiles').hidden = MV !== 'tiles';
     $('ov').hidden = MV !== 'table';
-    $('eg-add').hidden = MV === 'tiles'; // tiles: the Add a market card at the end of the grid takes the button's place
     if (MV === 'table' && !$('ov').open) {
       // open the table without changing app.js's remembered open/closed state for it
       let prev = null; try { prev = localStorage.getItem('ov-open'); } catch { /* none */ }
@@ -1080,12 +1079,6 @@
       b.addEventListener('click', () => { MW.select(m.id); setView('market', { focus: true }); });
       box.append(b);
     }
-    // Add a market: a card in the grid, the same size as a market tile, so it can't be missed
-    const add = el('button', { type: 'button', class: 'eg-tile eg-tile-add' });
-    const ic = el('span', { class: 'ic' }); ic.append(svgIcon('<path d="M12 5v14M5 12h14"/>'));
-    add.append(ic, el('span', { class: 'nm' }, 'Add a market'), el('span', { class: 'sb' }, 'Search stocks, ETFs, commodities or forex and follow it here.'));
-    add.addEventListener('click', () => MW.openSearch());
-    box.append(add);
     const ms = I.markets, open = ms.filter((m) => m.market === 'open').length, off = ms.filter((m) => m.tgOff).length;
     const nx = ms.filter((m) => m.next).sort((a, b) => ((a.next.at || a.next.date) < (b.next.at || b.next.date) ? -1 : 1))[0];
     // two short lines: the counts, then the next release on its own line
