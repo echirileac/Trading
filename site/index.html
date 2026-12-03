@@ -520,10 +520,9 @@
 
   /* timeframes in detail */
   .tf-text { font-size: 15px; line-height: 1.5; margin: 6px 0 14px; }
-  .tf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
-  .tf { background: var(--panel2); border-radius: var(--r-inner); padding: 14px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-content: start; min-width: 0; }
-  .tf-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 14px; }
-  .tf-top span { font-size: 13px; font-weight: 600; }
+  .tf-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); column-gap: 24px; }
+  /* each timeframe is a "What the model sees" row (.sig): same heading, gauge and text, a line between rows, no inner box */
+  .tf.sig { grid-template-columns: minmax(0, 1fr); align-content: start; min-width: 0; border-top: 1px solid var(--line); }
   .tf-pats { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; font-size: 13px; line-height: 1.5; color: var(--muted); }
   .tf-pats .chip { margin-right: 6px; display: inline-block; max-width: 100%; white-space: normal; overflow-wrap: anywhere; } /* a long pattern name wraps inside its tag */
   #tf-card .fc-head > span:first-child { font-size: 16px; font-weight: 600; color: var(--fg); }
@@ -546,7 +545,6 @@
   .gauge-t .f.up { background: color-mix(in srgb, var(--up) 70%, transparent); border-radius: 0 var(--radius-pill) var(--radius-pill) 0; }
   .gauge-t .f.down { background: color-mix(in srgb, var(--down) 70%, transparent); border-radius: var(--radius-pill) 0 0 var(--radius-pill); }
   .gauge-t b { position: absolute; z-index: 1; top: -3px; bottom: -3px; width: 4px; margin-left: -2px; border-radius: var(--radius-pill); background: var(--fg); box-shadow: 0 0 0 2px var(--panel); transition: left .4s var(--ease, ease); }
-  .tf .gauge-t b { box-shadow: 0 0 0 2px var(--panel2); } /* timeframe cards sit on panel2 */
   .gauge.out .gauge-t b { background: var(--accent); }
   .gauge-s { position: relative; height: 15px; font-size: 11px; color: var(--muted); }
   .gauge-s span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; font-variant-numeric: tabular-nums; }
