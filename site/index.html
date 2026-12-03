@@ -142,8 +142,7 @@
   .wl-card .b, .wl-card .s, .wl-card .f { display: none; }
   .wl-card .p { font-size: 14px; font-weight: 400; display: inline; }
   .wl-card .c { font-size: 12px; }
-  .wl-add { flex: 0 0 auto; min-width: 120px; border: 1px dashed var(--ctl); background: transparent; color: var(--muted); border-radius: 0; font: 500 13px var(--font); cursor: pointer; padding: 0 16px; }
-  .wl-add:hover, .wl-card:hover { border-color: var(--accent); }
+  .wl-card:hover { border-color: var(--accent); }
 
   /* search (opens over the page) */
   .search { display: none; }
@@ -170,13 +169,14 @@
   .price .dim { color: var(--muted); }
   .chg { font-size: 17px; font-weight: 500; }
   .asof, .status { font-size: 13px; color: var(--muted); }
-  .eg-hero-r { display: grid; gap: 10px; flex: 0 1 300px; min-width: 240px; }
+  .eg-hero-r { display: grid; gap: 10px; flex: 0 1 380px; min-width: 240px; }
   .eg-event { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 0; background: var(--warn-soft); border: 1px solid var(--line); font-size: 13px; }
   .eg-event svg { width: 18px; height: 18px; flex: none; stroke: var(--neutral); }
   .eg-event b { display: block; font-weight: 500; font-size: 13px; }
   .eg-event span { color: var(--muted); }
   .eg-actions { display: flex; gap: 8px; }
   .eg-actions .btn.main { flex: 1 1 auto; min-height: 44px; }
+  .eg-actions .tg-btn { flex: none; min-height: 44px; padding: 0 14px; white-space: nowrap; }
   .eg-more { position: relative; }
   .eg-more summary { list-style: none; width: 44px; height: 44px; border-radius: 0; border: 1px solid var(--ctl); display: grid; place-items: center; cursor: pointer; font-size: 18px; }
   .eg-more summary::-webkit-details-marker { display: none; }
@@ -742,7 +742,7 @@
     /* a soft fade under the bar so page text does not show through the gap below it */
     .eg-nav-fade { position: fixed; z-index: 33; left: 0; right: 0; bottom: 0; height: calc(max(12px, env(safe-area-inset-bottom)) + 40px); pointer-events: none;
       background: linear-gradient(to bottom, color-mix(in srgb, var(--bg) 0%, transparent), var(--bg) 85%); }
-    .theme-btn span, #tg-lbl { display: none; }
+    .theme-btn span { display: none; }
     .eg-pulse span { display: none; }
     .card { padding: 18px; border-radius: 0; }
     .eg-tabs { --cp: 18px; }
@@ -830,7 +830,7 @@
     /* containers */
     .card, .eg-bar, .eg-tile, .lock form, .search.open, .eg-tour { border-radius: var(--r); }
     .eg-panel > .card { border-radius: 0; }
-    .banner, .wl-card, .wl-add { border-radius: 20px; }
+    .banner, .wl-card { border-radius: 20px; }
     .eg-menu { border-radius: 22px; }
     .eg-menu a, .eg-menu button { border-radius: 16px; } /* 22 - 6 padding */
     /* inside a card: concentric, minimum 12-14px */
@@ -849,7 +849,7 @@
      square where it meets the screen edge. */
   @media (min-width: 761px) {
     :root { --r: 8px; }
-    .card, .eg-bar, .eg-tile, .lock form, .search.open, .eg-tour, .eg-menu, .banner, .wl-card, .wl-add { border-radius: 8px; }
+    .card, .eg-bar, .eg-tile, .lock form, .search.open, .eg-tour, .eg-menu, .banner, .wl-card { border-radius: 8px; }
     .eg-panel > .card { border-radius: 0; }
     .btn, .chips button, .eg-filter button, .bias, .chip, .pill, .filters button, .rk-lines button, .eg-tgl > a, .eg-msel,
     .seg, .eg-seg, #pc-view, .rk-form .chips, .eg-more summary,
@@ -1163,7 +1163,6 @@
     .eg-pulse { flex: none; width: 20px; justify-content: center; }
     .eg-bar > .btn { flex: none; min-height: 40px; height: 40px; }
     .eg-bar > .theme-btn, .eg-bar > .icon { width: 40px; min-width: 40px; padding: 0; }
-    .eg-bar > .tg-btn { padding: 0 8px; }
   }
   @media (max-width: 370px) { .eg-brand span { display: none; } } /* small phones (360 px Android): the logo alone */
 
@@ -1361,7 +1360,6 @@
     <div class="eg-nav-fade" aria-hidden="true"></div>
     <div class="eg-sp"></div>
     <span class="eg-pulse" id="eg-pulse" title="How fresh the data is"><i></i><span id="eg-pulse-t">Loading…</span></span>
-    <a class="btn tg-btn" id="tg" href="#" target="_blank" rel="noopener" role="switch" aria-checked="false" hidden><span class="sw" aria-hidden="true"></span><span id="tg-lbl">Telegram</span></a>
     <button class="btn theme-btn" id="theme" type="button" aria-label="Colour theme"></button>
     <button class="btn icon" id="lock-btn" type="button" title="Forget the password on this device" aria-label="Lock the site" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
     <button type="button" class="eg-burger" id="eg-burger" aria-label="Show the top bar" aria-expanded="true" title="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
@@ -1420,6 +1418,7 @@
         <div class="eg-event needs-data" id="eg-event" hidden><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="3"/><path d="M8 3v4M16 3v4M4 10h16"/></svg><div><b id="eg-event-n"></b><span id="eg-event-w"></span></div></div>
         <div class="eg-actions">
           <button class="btn main needs-data" type="button" id="eg-plan" aria-controls="eg-drawer" aria-expanded="false">Plan a trade</button>
+          <a class="btn tg-btn" id="tg" href="#" target="_blank" rel="noopener" role="switch" aria-checked="false" hidden><span class="sw" aria-hidden="true"></span><span id="tg-lbl">Telegram</span></a>
           <details class="eg-more" id="eg-more"><summary aria-label="More actions">⋯</summary><div class="eg-menu"><a id="remove" href="#" target="_blank" rel="noopener" hidden>Remove from watchlist</a><button type="button" id="eg-retour">Show the tour again</button></div></details>
         </div>
       </div>
@@ -1752,7 +1751,7 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 <script src="edison.js?v=41"></script>
 <script src="pwa.js?v=1"></script>
 </body>

@@ -181,9 +181,6 @@
       b.addEventListener('click', () => select(m.id));
       nav.append(b);
     }
-    const add = el('button', { class: 'wl-add', type: 'button' }, '+ Add market');
-    add.addEventListener('click', openSearch);
-    nav.append(add);
     drawOverview();
     emit('mw:index');
   }
