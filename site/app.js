@@ -157,6 +157,18 @@
   }
   const catName = (c) => ({ energy: 'Energy', metal: 'Metal', fx: 'Forex', crypto: 'Crypto', equity: 'Stock', etf: 'ETF', index: 'Index' }[c] || '');
 
+  const wlTick = (m) => (m.id === 'NATGAS' ? 'NATGAS' : m.symbol || m.name);
+  const wlSub = (m) => (m.id === 'NATGAS' ? 'Henry Hub natural gas' : m.name || '');
+  const wlOff = () => { // same crossed bell as the tiles' "Telegram off" tag
+    const off = el('span', { class: 'wl-off', title: 'Telegram alerts are off for this market', role: 'img', 'aria-label': 'Telegram off' });
+    off.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/></svg>';
+    return off;
+  };
+  const wlChg = (m) => { // " today" sits in its own span: the phone dropdown drops it to keep rows compact
+    const c = el('div', { class: 'c ' + cls(m.changePct) }, m.changePct != null ? sp(m.changePct) : (m.error ? 'see details' : 'preparing'));
+    if (m.changePct != null) c.append(el('span', { class: 'td' }, ' today'));
+    return c;
+  };
   function drawWatchlist() {
     if (!INDEX || !INDEX.markets) return; // the market list has not loaded yet (e.g. the hash changed during the first load)
     const nav = $('wl'); nav.replaceChildren();
@@ -167,9 +179,11 @@
     if (cur) {
       const open = nav.classList.contains('open') && INDEX.markets.length > 1;
       const tog = el('button', { class: 'wl-tog', type: 'button', 'aria-controls': 'wl-list', 'aria-expanded': String(open), 'aria-label': 'Choose a market' });
-      tog.append(el('span', { class: 'n' }, cur.id === 'NATGAS' ? 'NATGAS' : cur.name),
+      // phones: ticker + price on the first line, the full name (muted) + today's change on the second
+      tog.append(el('span', { class: 'tk' }, wlTick(cur)),
         el('span', { class: 'p' }, cur.last != null ? fmtNum(cur.last, cur.decimals ?? 3) : '…'),
-        el('span', { class: 'c ' + cls(cur.changePct) }, cur.changePct != null ? sp(cur.changePct) + ' today' : ''));
+        el('span', { class: 'nm' }, wlSub(cur)),
+        el('span', { class: 'c ' + cls(cur.changePct) }, cur.changePct != null ? sp(cur.changePct) : ''));
       if (INDEX.markets.length < 2) tog.disabled = true;
       tog.addEventListener('click', () => wlOpen(!nav.classList.contains('open')));
       nav.classList.toggle('open', open);
@@ -181,12 +195,14 @@
       const biasCol = m.score > 0.15 ? 'var(--up)' : m.score < -0.15 ? 'var(--down)' : 'var(--muted)';
       const dot = el('span', { class: 'b' }); dot.style.background = biasCol;
       const name = el('div', { class: 'n' }); name.append(dot);
-      if (m.tgOff) { const off = el('span', { class: 'wl-off', title: 'Telegram alerts are off for this market', role: 'img', 'aria-label': 'Telegram off' }); off.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/></svg>'; name.append(off); } // same crossed bell as the tiles' "Telegram off" tag, before the name so a long name's ellipsis never hides it
+      if (m.tgOff) name.append(wlOff()); // before the name so a long name's ellipsis never hides it
       name.append(document.createTextNode(m.id === 'NATGAS' ? 'NATGAS' : m.name));
       const dec = m.decimals ?? 3;
-      b.append(name, el('div', { class: 's' }, m.id === 'NATGAS' ? 'Henry Hub' : m.symbol),
+      // .tk / .nm are the phone dropdown's two lines (short ticker, then the full name); wider screens show .n
+      const tk = el('div', { class: 'tk' }, wlTick(m)); if (m.tgOff) tk.append(wlOff());
+      b.append(name, tk, el('div', { class: 'nm' }, wlSub(m)), el('div', { class: 's' }, m.id === 'NATGAS' ? 'Henry Hub' : m.symbol),
         el('div', { class: 'p' }, m.last != null ? fmtNum(m.last, dec) : (m.error ? 'No data' : '…')),
-        el('div', { class: 'c ' + cls(m.changePct) }, m.changePct != null ? sp(m.changePct) + ' today' : (m.error ? 'see details' : 'preparing')));
+        wlChg(m));
       // Forecast on its own line, in its own colour: today's move and the model's lean for the next session are different things.
       const fh = m.changePct != null && m.h?.[H];
       if (fh && fh.pUp != null) {
@@ -207,7 +223,7 @@
     nav.classList.toggle('open', !!on);
     if (tog) tog.setAttribute('aria-expanded', String(!!on));
   }
-  document.addEventListener('click', (e) => { if ($('wl').classList.contains('open') && !$('wl').contains(e.target)) wlOpen(false); });
+  document.addEventListener('click', (e) => { const nav = $('wl'); if (nav.classList.contains('open') && (e.target === nav || !nav.contains(e.target))) wlOpen(false); }); // e.target === nav: a tap on the dimmed backdrop
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('wl').classList.contains('open')) { wlOpen(false); $('wl').querySelector('.wl-tog')?.focus(); } });
 
   // ---------- overview table ----------
