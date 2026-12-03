@@ -132,7 +132,10 @@
   .eg-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
   /* market chips (shared watchlist strip) */
-  .wl { display: flex; gap: 10px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: thin; }
+  .wl { display: flex; gap: 10px; overflow-x: auto; scrollbar-width: thin;
+    /* a sideways scroller cuts off anything outside its box, so the hover shadow needs room inside it;
+       the negative margins give that room back, so the cards stay exactly where they were */
+    padding: 18px 18px 36px; margin: -16px -16px -32px; scroll-padding-inline: 16px; }
   .wl-card { flex: 0 0 auto; min-width: 140px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-radius: 0; padding: 10px 16px; color: var(--fg); font: inherit; cursor: pointer; display: grid; gap: 1px; }
   .wl-card[aria-current="true"] { border-color: var(--accent); background: var(--accent-soft); }
   .wl-card .n { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 180px; }
