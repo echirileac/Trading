@@ -950,7 +950,14 @@
   .eg-badge[hidden] { display: none; }
   .eg-badge.eg-badge-pop { animation: eg-badge-pop .5s var(--ease-spring); }
   @keyframes eg-badge-pop { 0% { scale: .3; } 60% { scale: 1.2; } }
-  @media (max-width: 760px) { .eg-nav button .eg-badge { position: absolute; top: 4px; left: calc(50% + 4px); margin: 0; box-shadow: 0 0 0 2px var(--panel); } }
+  /* the badge never takes part in the layout: it floats over the Alerts tab, so the tabs and the selection pill
+     do not move when it appears, changes or clears (it used to sit inline and change the tab's width) */
+  .eg-nav button .eg-badge { position: absolute; z-index: 2; margin: 0; pointer-events: none; }
+  @media (min-width: 761px) {
+    .eg-nav button[data-go="alerts"] { padding-right: 22px; } /* fixed room for the badge, shown or not */
+    .eg-nav button .eg-badge { top: 3px; right: 3px; min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px; }
+  }
+  @media (max-width: 760px) { .eg-nav button .eg-badge { top: 4px; left: calc(50% + 4px); box-shadow: 0 0 0 2px var(--panel); } }
   .eg-feed li.eg-unread .tm::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 6px; border-radius: 50%; background: var(--btn); vertical-align: 1px; }
 
   /* ---------- dropdowns follow the theme (Chrome/Edge 135+, Safari 27+ "customizable select") ----------
