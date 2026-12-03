@@ -504,8 +504,8 @@
   if (!['1D', '1W', '1M', '3M', '6M', '1Y'].includes(PC_TF)) PC_TF = '6M';
 
   // TradingView's default candle colours (both themes), so the Forecast view matches the Live chart
-  const CANDLE_UP = '#089981', CANDLE_DOWN = '#F23645';
   const cssVar = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const CANDLE_UP = cssVar('--candle-up') || '#089981', CANDLE_DOWN = cssVar('--candle-down') || '#F23645'; // design system tokens
   const probeEl = document.createElement('span');
   function rgba(v) { // resolve a theme colour (incl. #rrggbbaa) to rgb()/rgba() for the chart canvas
     if (!probeEl.isConnected) { probeEl.style.display = 'none'; document.body.append(probeEl); }
