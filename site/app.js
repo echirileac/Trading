@@ -451,8 +451,45 @@
     tip.hidden = false;
     const r = box.getBoundingClientRect();
     let lx = ev.clientX - r.left + 12, ly = ev.clientY - r.top - 10;
+    if (ev.pointerType && ev.pointerType !== 'mouse') ly = ev.clientY - r.top - tip.offsetHeight - 28; // above the finger
     if (lx + tip.offsetWidth > box.clientWidth) lx = ev.clientX - r.left - tip.offsetWidth - 12;
     tip.style.left = Math.max(0, lx) + 'px'; tip.style.top = Math.max(0, Math.min(ly, box.clientHeight - tip.offsetHeight)) + 'px';
+  }
+
+  // Chart tooltips that work by mouse and by finger. A mouse shows the tip on hover and hides it on leave.
+  // A finger shows it on tap (pointerdown) and can drag sideways to scrub; the tip stays after lifting the finger
+  // and hides on a tap outside the chart, or on a second tap at the same point. Only sideways drags are taken
+  // (touch-action: pan-y), so vertical swipes on the chart still scroll the page.
+  // show(ev) draws the tip for the pointer and returns a key for the point it picked; hide() clears it.
+  let openTouchTip = null;
+  document.addEventListener('pointerdown', (e) => {
+    if (openTouchTip && !openTouchTip.node.contains(e.target)) { const h = openTouchTip.hide; openTouchTip = null; h(); }
+  }, { passive: true, capture: true });
+  function chartTip(node, show, hide) {
+    node.style.touchAction = 'pan-y';
+    let down = null; // the finger currently on the chart: { id, key, wasKey, moved }
+    const shownKey = () => (openTouchTip && openTouchTip.node === node ? openTouchTip.key : undefined);
+    const hideAll = () => { if (openTouchTip && openTouchTip.node === node) openTouchTip = null; hide(); };
+    node.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse') { show(e); return; }
+      const wasKey = shownKey(), key = show(e);
+      down = { id: e.pointerId, key, wasKey, moved: false };
+      openTouchTip = { node, hide, key };
+    });
+    node.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'mouse') { show(e); return; }
+      if (!down || e.pointerId !== down.id) return;
+      const key = show(e);
+      if (key !== down.key) down.moved = true;
+      down.key = key; if (openTouchTip) openTouchTip.key = key;
+    });
+    node.addEventListener('pointerup', (e) => {
+      if (!down || e.pointerId !== down.id) return;
+      const d = down; down = null;
+      if (!d.moved && d.wasKey !== undefined && d.wasKey === d.key) hideAll(); // second tap on the same point
+    });
+    node.addEventListener('pointercancel', (e) => { if (down && e.pointerId === down.id) down = null; }); // page scroll took over: keep the tip
+    node.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') hide(); });
   }
 
   // ---------- AI analyst card ----------
@@ -1175,17 +1212,27 @@
     s2.append(el('svg:circle', { cx: xs(lp[0]), cy: ys(lp[1]), r: 3.5, fill: col }));
     const lastY = ys(lp[1]);
     s2.append(el('svg:text', { x: W - rPad + 6, y: Math.abs(lastY - (showPrev ? ys(prev) : -99)) < 13 ? lastY + (lastY < ys(prev) ? -8 : 8) : lastY, dy: '0.32em', class: 'tick', fill: col }, usd(lp[1])));
-    const fmtT = (t) => new Date(t).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+    // The line covers up to the last 24 hours, so on a market that trades round the clock both ends can show
+    // nearly the same clock time (10:40 PM … 10:35 PM). Name the day on each end when they fall on different dates.
+    const twoDays = new Date(t0).toDateString() !== new Date(t1).toDateString();
+    const fmtT = (t) => new Date(t).toLocaleString(undefined, twoDays ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
     s2.append(el('svg:text', { x: m, y: Ht - 2, class: 'tick' }, fmtT(t0)));
     s2.append(el('svg:text', { x: W - rPad, y: Ht - 2, 'text-anchor': 'end', class: 'tick' }, fmtT(t1)));
     const tip = el('div', { class: 'tip' }); tip.hidden = true; box.append(tip);
-    s2.addEventListener('pointermove', (ev) => {
+    // a guide line and dot mark the point the tip describes, since a finger hides the line under it
+    const guide = el('svg:line', { y1: m, y2: Ht - 2 * m - 16 + m, stroke: 'var(--ref-soft)', 'stroke-width': 1, 'stroke-dasharray': '2 2', visibility: 'hidden' });
+    const dot = el('svg:circle', { r: 4, fill: col, stroke: 'var(--panel)', 'stroke-width': 1.5, visibility: 'hidden' });
+    s2.append(guide, dot);
+    chartTip(s2, (ev) => {
       const r = s2.getBoundingClientRect(); const px = (ev.clientX - r.left) * (W / r.width);
       const t = t0 + ((px - m) / (W - m - rPad)) * (t1 - t0);
       const pt = pts.reduce((u, v) => (Math.abs(v[0] - t) < Math.abs(u[0] - t) ? v : u));
+      const x = xs(pt[0]);
+      guide.setAttribute('x1', x); guide.setAttribute('x2', x); guide.setAttribute('visibility', 'visible');
+      dot.setAttribute('cx', x); dot.setAttribute('cy', ys(pt[1])); dot.setAttribute('visibility', 'visible');
       showTip(box, tip, ev, [new Date(pt[0]).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }), usd(pt[1])]);
-    });
-    s2.addEventListener('pointerleave', () => { tip.hidden = true; });
+      return pt[0];
+    }, () => { tip.hidden = true; guide.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); });
   }
 
   // ---------- signals ----------
@@ -1696,7 +1743,7 @@
   window.MW = {
     state: mwState, peek, select: (id) => select(id), openSearch, issueUrl, render: () => render(),
     setLines: (arr) => { EXTRA_LINES = Array.isArray(arr) ? arr : []; applyExtraLines(); },
-    chartView: () => pcView(), gauge, scoreGauge, fmt: (v, d) => fmtNum(v, d), usd: (v, d) => usd(v, d), ago, dayName
+    chartView: () => pcView(), gauge, scoreGauge, fmt: (v, d) => fmtNum(v, d), usd: (v, d) => usd(v, d), ago, dayName, chartTip
   };
 
   setTabs();

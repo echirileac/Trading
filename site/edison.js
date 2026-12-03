@@ -1388,9 +1388,9 @@
         tip.hidden = false;
         const left = xs(q.d) * r.width / W;
         tip.style.left = Math.min(Math.max(0, left + 12), r.width - 200) + 'px'; tip.style.top = '8px';
+        return q.d;
       };
-      svg.addEventListener('pointermove', onPt); svg.addEventListener('pointerdown', onPt);
-      svg.addEventListener('pointerleave', () => { tip.hidden = true; guide.setAttribute('visibility', 'hidden'); });
+      MW.chartTip(svg, onPt, () => { tip.hidden = true; guide.setAttribute('visibility', 'hidden'); });
       fan.append(svg, tip);
     }
     const sd = f.sigmaDaily || 0, drift = sc * 0.25 * sd;
