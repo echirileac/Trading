@@ -160,6 +160,22 @@
   function drawWatchlist() {
     if (!INDEX || !INDEX.markets) return; // the market list has not loaded yet (e.g. the hash changed during the first load)
     const nav = $('wl'); nav.replaceChildren();
+    // phones: the strip is a dropdown. The button shows the current market and opens the list (CSS hides it on wider screens,
+    // where the list is laid out as the usual sideways strip).
+    const cur = INDEX.markets.find((m) => m.id === CUR_ID) || INDEX.markets[0];
+    const list = el('div', { class: 'wl-list', id: 'wl-list' });
+    if (cur) {
+      const open = nav.classList.contains('open') && INDEX.markets.length > 1;
+      const tog = el('button', { class: 'wl-tog', type: 'button', 'aria-controls': 'wl-list', 'aria-expanded': String(open), 'aria-label': 'Choose a market' });
+      tog.append(el('span', { class: 'n' }, cur.id === 'NATGAS' ? 'NATGAS' : cur.name),
+        el('span', { class: 'p' }, cur.last != null ? fmtNum(cur.last, cur.decimals ?? 3) : '…'),
+        el('span', { class: 'c ' + cls(cur.changePct) }, cur.changePct != null ? sp(cur.changePct) + ' today' : ''));
+      if (INDEX.markets.length < 2) tog.disabled = true;
+      tog.addEventListener('click', () => wlOpen(!nav.classList.contains('open')));
+      nav.classList.toggle('open', open);
+      nav.append(tog);
+    }
+    nav.append(list);
     for (const m of INDEX.markets) {
       const b = el('button', { class: 'wl-card', type: 'button', 'aria-current': String(m.id === CUR_ID) });
       const biasCol = m.score > 0.15 ? 'var(--up)' : m.score < -0.15 ? 'var(--down)' : 'var(--muted)';
@@ -178,12 +194,20 @@
         b.append(el('div', { class: 'f ' + lean, title: `Model forecast, not today's move: ${pu}% chance the ${H}-day target close is higher than now${pc < 55 ? ' (close to a coin flip)' : ''}` },
           `Next ${H}d: ${pc}% ${up ? 'higher' : 'lower'}`));
       }
-      b.addEventListener('click', () => select(m.id));
-      nav.append(b);
+      b.addEventListener('click', () => { wlOpen(false); select(m.id); });
+      list.append(b);
     }
     drawOverview();
     emit('mw:index');
   }
+
+  function wlOpen(on) {
+    const nav = $('wl'), tog = nav.querySelector('.wl-tog');
+    nav.classList.toggle('open', !!on);
+    if (tog) tog.setAttribute('aria-expanded', String(!!on));
+  }
+  document.addEventListener('click', (e) => { if ($('wl').classList.contains('open') && !$('wl').contains(e.target)) wlOpen(false); });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && $('wl').classList.contains('open')) { wlOpen(false); $('wl').querySelector('.wl-tog')?.focus(); } });
 
   // ---------- overview table ----------
   const disagrees = (m) => !!(m.ai && ((m.ai.stance === 'bullish' && m.score < -0.15) || (m.ai.stance === 'bearish' && m.score > 0.15)));
