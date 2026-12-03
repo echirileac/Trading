@@ -181,7 +181,7 @@
       const biasCol = m.score > 0.15 ? 'var(--up)' : m.score < -0.15 ? 'var(--down)' : 'var(--muted)';
       const dot = el('span', { class: 'b' }); dot.style.background = biasCol;
       const name = el('div', { class: 'n' }); name.append(dot);
-      if (m.tgOff) { const off = el('span', { class: 'wl-off', title: 'Telegram alerts are off for this market', role: 'img', 'aria-label': 'Telegram off' }); off.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16v-5a6 6 0 0 1 9-5.2M18 11v5l2 2H8"/><path d="M10 21h4M3 3l18 18"/></svg>'; name.append(off); } // same crossed bell as the tiles' "Telegram off" tag, before the name so a long name's ellipsis never hides it
+      if (m.tgOff) { const off = el('span', { class: 'wl-off', title: 'Telegram alerts are off for this market', role: 'img', 'aria-label': 'Telegram off' }); off.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.268 21a2 2 0 0 0 3.464 0"/><path d="M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742"/><path d="m2 2 20 20"/><path d="M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05"/></svg>'; name.append(off); } // same crossed bell as the tiles' "Telegram off" tag, before the name so a long name's ellipsis never hides it
       name.append(document.createTextNode(m.id === 'NATGAS' ? 'NATGAS' : m.name));
       const dec = m.decimals ?? 3;
       b.append(name, el('div', { class: 's' }, m.id === 'NATGAS' ? 'Henry Hub' : m.symbol),
