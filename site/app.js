@@ -119,7 +119,14 @@
     drawWatchlist();
     await loadMarket();
   }
+  // mw:loading / mw:loaded bracket each market fetch (detail.id = the market asked for), so the page can show a skeleton while a switch is pending
+  const signal = (name, id) => { try { document.dispatchEvent(new CustomEvent(name, { detail: { id } })); } catch { /* old browser */ } };
   async function loadMarket() {
+    const want = CUR_ID;
+    signal('mw:loading', want);
+    try { await loadMarketInner(); } finally { signal('mw:loaded', want); }
+  }
+  async function loadMarketInner() {
     try {
       let r = await getData(`data/m/${CUR_ID}.json`);
       if (!r.ok && CUR_ID === 'NATGAS') r = await getData('data/latest.json');

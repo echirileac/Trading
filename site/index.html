@@ -950,6 +950,34 @@
   /* loading skeleton */
   .eg-skel li > * { background: linear-gradient(90deg, var(--panel2) 25%, var(--line) 50%, var(--panel2) 75%); background-size: 200% 100%; animation: eg-shimmer 1.3s linear infinite; }
   .eg-skel .tx { height: 36px; } .eg-skel .tm { width: 48px; height: 14px; }
+  /* market skeletons (edison.js): body.eg-loading while a market's data is pending; each [data-skel] box hides its content (not its heading) and shows .eg-sk */
+  .eg-sk { display: none; }
+  body.eg-loading .eg-sk { display: grid; gap: 10px; align-content: start; }
+  body.eg-loading [data-skel] > :not(.eg-sk):not(.fc-head):not(h2) { display: none !important; }
+  body.eg-loading [data-skel] > .fc-head .bias, body.eg-loading #eg-event { visibility: hidden; }
+  body.eg-loading #eg-disagree { display: none !important; }
+  .sk { display: block; max-width: 100%; border-radius: var(--r-nested); background: linear-gradient(90deg, var(--panel2) 25%, var(--line) 50%, var(--panel2) 75%); background-size: 200% 100%; animation: eg-shimmer 1.4s linear infinite; }
+  .sk.sk-big, .sk.sk-block, .sk.sk-btn { border-radius: var(--r-inner-sm); }
+  .sk.sk-pill, .sk.sk-dot { border-radius: var(--radius-pill); }
+  .sk-ranges { display: flex; flex-wrap: wrap; gap: 16px 40px; align-items: flex-end; margin-bottom: 6px; }
+  .sk-col { display: grid; gap: 8px; align-content: start; min-width: 0; }
+  .sk-line { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .sk-between { justify-content: space-between; flex-wrap: nowrap; }
+  .sk-filter { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 4px; }
+  .eg-sk .sk-li { display: grid; gap: 7px; padding: 14px 0; border-top: 1px solid var(--line); }
+  .eg-sk .sk-li:nth-child(2) { border-top: 0; }
+  .eg-sk .sk-ev { display: flex; gap: 12px; flex-wrap: wrap; padding: 10px 0; }
+  .eg-sk-events .sk-li:nth-child(2) { border-top: 0; }
+  .sk-tr { display: grid; grid-template-columns: 1fr auto auto; gap: 24px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); }
+  .sk-src { display: flex; gap: 10px; align-items: center; }
+  .sk-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 18px 24px; margin-top: 6px; }
+  .sk-sig { padding: 4px 0; }
+  .sk-grid.sk-grid3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .eg-sk-hero { gap: 12px; }
+  .eg-sk-fc { gap: 16px; margin-top: 14px; }
+  .eg-tile-sk { cursor: default; }
+  body.eg-revealed [data-skel] > :not(.eg-sk) { animation: eg-sk-in .28s ease both; }
+  @keyframes eg-sk-in { from { opacity: 0; } }
   @keyframes eg-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 
   /* ⋯ menu springs open */
@@ -1782,8 +1810,8 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
-<script src="app.js?v=23"></script>
-<script src="edison.js?v=44"></script>
+<script src="app.js?v=24"></script>
+<script src="edison.js?v=45"></script>
 <script src="pwa.js?v=1"></script>
 </body>
 </html>
