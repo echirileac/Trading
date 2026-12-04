@@ -2,9 +2,12 @@
 // Each page has one layout zone (.eg-zone[data-zone]) whose cards carry data-card (a stable id) and data-name (what the controls call it).
 // Wide zones (960 px and up) are a 12-column grid; narrower ones are 2 columns, where a card is full or half width. Cards are packed
 // like a masonry wall: the grid has 1 px rows and each card spans its own height plus the gap, so short cards fill in beside tall ones.
+// Each card keeps its own columns (its lane): a card that grows or shrinks (a tab switch) only pushes the cards below it in those columns,
+// and never makes a card in another column jump across. The lane is set by the order and widths, or by where the viewer drops the card.
 // A zone with the class eg-even (the Watchlist tiles) uses real rows instead, so the cards in a row stretch to the tallest one (CSS in index.html).
 // Moving a card only changes its CSS `order`, never its place in the page: the TradingView chart is an iframe and would reload if moved.
-// Settings: localStorage 'eg-layout' = { v: 1, zones: { <zone>: { order: [ids], w: { id: span of 12 }, n: { id: 1 | 2 } } } }, only what differs from the default.
+// Settings: localStorage 'eg-layout' = { v: 1, zones: { <zone>: { order: [ids], w: { id: span of 12 }, n: { id: 1 | 2 },
+//   x: { id: first column, 0-11 }, xn: { id: 0 | 1 } } } }, only what differs from the default (x and xn are written once the viewer customises).
 (() => {
   const KEY = 'eg-layout';
   const WIDE_AT = 960; // zone width where the 12-column grid starts (the old two-column split started at about 978)
@@ -61,22 +64,77 @@
       watch(c);
       if (EDIT) addShield(z, c);
     }
-    for (const c of items(z)) fit(c, z);
+    pack(z);
     if (changed && !quiet) relayout();
   }
-  // masonry: 1 px rows, each card spans its own height plus the gap
+  // lanes: the first column of each card. Saved ones (the viewer placed the card) win; the rest are worked out from the order and
+  // widths alone, never from heights, so they cannot change when a card's content does. Every card counts as one unit tall here and
+  // takes the leftmost of the lowest places, which gives the default Market page its main column of 8 and side column of 4.
+  const laneKey = (z) => (isWide(z) ? 'x' : 'xn');
+  const isEven = (z) => z.classList.contains('eg-even');
+  function lanesOf(z) {
+    const n = cols(z), s = SAVED.zones[z.dataset.zone], got = (s && s[laneKey(z)]) || {}, sky = new Array(n).fill(0), out = {};
+    for (const id of orderOf(z)) {
+      const c = items(z).find((k) => idOf(k) === id); if (!c) continue;
+      const sp = Math.min(spanOf(z, c), n);
+      let x;
+      if (Number.isInteger(got[id])) x = Math.max(0, Math.min(n - sp, got[id]));
+      else {
+        let best = Infinity;
+        for (let i = 0; i + sp <= n; i++) { const t = Math.max(...sky.slice(i, i + sp)); if (t < best) { best = t; x = i; } }
+      }
+      const top = Math.max(...sky.slice(x, x + sp)) + 1;
+      for (let i = x; i < x + sp; i++) sky[i] = top;
+      out[id] = x;
+    }
+    return out;
+  }
+  const freeze = (z) => { const s = zoneSaved(z.dataset.zone); s[laneKey(z)] = lanesOf(z); return s; }; // pin every lane before a change
+  // a layout saved before lanes existed: keep each card in the column it was showing in, read once the market's data is on screen
+  let SETTLED = false;
+  const stale = (z) => { const s = SAVED.zones[z.dataset.zone]; return !!s && !s[laneKey(z)] && !!(s.order || Object.keys(s.w || {}).length || Object.keys(s.n || {}).length); };
+  function adopt(z) {
+    const n = cols(z), g = gapOf(z), zr = z.getBoundingClientRect(), cw = (zr.width - g * (n - 1)) / n;
+    const old = orderOf(z), vis = items(z).filter((c) => idOf(c) && c.getClientRects().length);
+    const pos = new Map(vis.map((c) => { const r = c.getBoundingClientRect(); return [idOf(c), { x: Math.round((r.left - zr.left) / (cw + g)), y: r.top }]; }));
+    const s = zoneSaved(z.dataset.zone), lanes = lanesOf(z);
+    for (const [id, p] of pos) lanes[id] = p.x;
+    const ord = [...pos.keys()].sort((a, b) => pos.get(a).y - pos.get(b).y || pos.get(a).x - pos.get(b).x); // top to bottom, as it looked
+    old.forEach((id, i) => { if (!pos.has(id)) { const prev = old.slice(0, i).reverse().find((p) => ord.includes(p)); ord.splice(prev ? ord.indexOf(prev) + 1 : 0, 0, id); } });
+    s.order = ord; s[laneKey(z)] = lanes; save();
+  }
+  // masonry: 1 px rows; each card spans its own height plus the gap and sits right below the lowest card already in its columns,
+  // taken in order, so a card never moves above one that comes before it
   const gapOf = (z) => parseFloat(getComputedStyle(z).columnGap) || 18;
-  function fit(c, z) {
-    const h = c.getBoundingClientRect().height;
-    const rs = h ? Math.ceil(h + gapOf(z)) : 1;
-    if (c.style.getPropertyValue('--eg-rows') !== String(rs)) c.style.setProperty('--eg-rows', rs);
+  function pack(z) {
+    if (!z.classList.contains('eg-laid')) return;
+    if (!isEven(z) && SETTLED && z.clientWidth && stale(z)) { place(z, true); adopt(z); }
+    place(z, isEven(z) || stale(z)); // even rows, or an old layout still waiting to be read: the browser places the cards
+  }
+  function place(z, free) {
+    const g = gapOf(z);
+    const n = cols(z), lanes = free ? null : lanesOf(z), sky = new Array(n).fill(0);
+    const byId = new Map(items(z).map((c) => [idOf(c), c]));
+    const ord = [...orderOf(z).map((id) => byId.get(id)), ...items(z).filter((c) => !idOf(c))];
+    for (const c of ord) {
+      if (!c) continue;
+      const h = c.getBoundingClientRect().height, rs = h ? Math.ceil(h + g) : 1;
+      if (c.style.getPropertyValue('--eg-rows') !== String(rs)) c.style.setProperty('--eg-rows', rs);
+      if (free || !idOf(c) || !c.getClientRects().length) { c.style.removeProperty('--eg-x'); c.style.removeProperty('--eg-y'); continue; }
+      const sp = Math.min(spanOf(z, c), n), x = lanes[idOf(c)] ?? 0, top = Math.max(...sky.slice(x, x + sp));
+      for (let i = x; i < x + sp; i++) sky[i] = top + rs;
+      if (c.style.getPropertyValue('--eg-x') !== String(x + 1)) c.style.setProperty('--eg-x', x + 1);
+      if (c.style.getPropertyValue('--eg-y') !== String(top + 1)) c.style.setProperty('--eg-y', top + 1);
+    }
   }
   const ro = window.ResizeObserver ? new ResizeObserver((es) => {
+    const todo = new Set();
     for (const e of es) {
       const t = e.target;
-      if (t.classList.contains('eg-zone')) { const n = cols(t); if (String(n) !== t.style.getPropertyValue('--eg-cols')) apply(t); continue; }
-      const z = t.parentElement; if (z && z.classList.contains('eg-zone')) fit(t, z);
+      if (t.classList.contains('eg-zone')) { const n = cols(t); if (String(n) !== t.style.getPropertyValue('--eg-cols')) apply(t); else todo.add(t); continue; }
+      const z = t.parentElement; if (z && z.classList.contains('eg-zone')) todo.add(z);
     }
+    todo.forEach(pack);
   }) : null;
   const seen = new WeakSet();
   function watch(c) { if (ro && !seen.has(c)) { seen.add(c); ro.observe(c); } }
@@ -85,7 +143,10 @@
     if (ro) ro.observe(z);
     new MutationObserver(() => apply(z, true)).observe(z, { childList: true }); // tiles are redrawn on every refresh
   }
-  window.addEventListener('resize', () => zones.forEach((z) => items(z).forEach((c) => fit(c, z))));
+  window.addEventListener('resize', () => zones.forEach(pack));
+  // the first market on screen (its skeleton gone): an old saved layout can now be read as it looks
+  document.addEventListener('mw:loaded', () => { setTimeout(() => { SETTLED = true; zones.forEach(pack); }, 600); }, { once: true });
+  setTimeout(() => { if (!SETTLED) { SETTLED = true; zones.forEach(pack); } }, 8000); // no market data at all: read it anyway
 
   // ---------- customise mode ----------
   const viewZone = () => document.querySelector(`.eg-view[data-view="${document.body.dataset.view}"] .eg-zone`);
@@ -108,8 +169,9 @@
       const grip = sh.querySelector('.eg-lay-grip');
       grip.addEventListener('pointerdown', (e) => startMove(e, z, c));
       grip.addEventListener('keydown', (e) => {
-        const d = { ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1 }[e.key];
+        const d = { ArrowUp: -1, ArrowDown: 1 }[e.key], h = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
         if (d) { e.preventDefault(); step(z, c, d); }
+        if (h) { e.preventDefault(); slide(z, c, h); }
       });
       sh.querySelector('.eg-lay-dn').addEventListener('click', () => grow(z, c, -1));
       sh.querySelector('.eg-lay-up').addEventListener('click', () => grow(z, c, 1));
@@ -117,7 +179,7 @@
     }
     const nm = nameOf(c);
     sh.querySelector('.eg-lay-name').textContent = nm;
-    sh.querySelector('.eg-lay-grip').setAttribute('aria-label', `Move ${nm}: drag, or use the arrow keys`);
+    sh.querySelector('.eg-lay-grip').setAttribute('aria-label', `Move ${nm}: drag, or use the arrow keys (up and down within its column, left and right across)`);
     sh.querySelector('.eg-lay-grip').title = 'Drag to move';
     sh.querySelector('.eg-lay-dn').setAttribute('aria-label', `Make ${nm} narrower`);
     sh.querySelector('.eg-lay-up').setAttribute('aria-label', `Make ${nm} wider`);
@@ -130,31 +192,60 @@
     sh.querySelector('.eg-lay-dn').disabled = sp <= list[0];
     sh.querySelector('.eg-lay-up').disabled = sp >= list[list.length - 1];
   }
-  function setSpan(z, c, sp) {
-    const s = zoneSaved(z.dataset.zone), id = idOf(c); if (!id) return;
+  // fit (the − and + buttons): the card takes the highest place it now fits, nearest where it was (a card against the right edge keeps
+  // that edge), so a card made half width on a phone goes beside the half card above it. Without fit (the corner) the left edge stays.
+  function setSpan(z, c, sp, fit) {
+    const id = idOf(c); if (!id) return;
+    const n = cols(z), old = Math.min(spanOf(z, c), n), s = freeze(z), lanes = s[laneKey(z)], x = lanes[id];
     if (isWide(z)) s.w[id] = sp; else s.n[id] = sp;
+    if (fit) {
+      const want = x > 0 && x + old === n ? n - sp : x, sky = new Array(n).fill(0);
+      for (const k of orderOf(z)) { // one unit per card, as in lanesOf, for the cards before this one
+        if (k === id) break;
+        const q = items(z).find((e) => idOf(e) === k), w = Math.min(spanOf(z, q), n), t = Math.max(...sky.slice(lanes[k], lanes[k] + w)) + 1;
+        for (let i = lanes[k]; i < lanes[k] + w; i++) sky[i] = t;
+      }
+      let best = Infinity, bx = 0;
+      for (let i = 0; i + sp <= n; i++) {
+        const t = Math.max(...sky.slice(i, i + sp));
+        if (t < best || (t === best && Math.abs(i - want) < Math.abs(bx - want))) { best = t; bx = i; }
+      }
+      lanes[id] = bx;
+    }
     save(); flip(z, () => apply(z)); refreshSize(z, c);
   }
   function grow(z, c, d) {
     const list = cols(z) === 2 ? [1, 2] : SPANS, sp = Math.min(spanOf(z, c), cols(z));
     let i = list.indexOf(sp); if (i < 0) i = list.findIndex((x) => x > sp) - (d > 0 ? 1 : 0);
     const nx = list[Math.max(0, Math.min(list.length - 1, i + d))];
-    if (nx !== sp) setSpan(z, c, nx);
+    if (nx !== sp) setSpan(z, c, nx, true);
   }
-  function setOrder(z, ord) {
-    const s = zoneSaved(z.dataset.zone);
-    if (s.order && s.order.join() === ord.join()) return false;
-    s.order = ord; save(); flip(z, () => apply(z)); return true;
+  // a new order and, optionally, a new lane (first column) for one card
+  function setPlace(z, ord, id, x) {
+    const cur = SAVED.zones[z.dataset.zone], key = laneKey(z), was = lanesOf(z);
+    if (cur && cur.order && cur.order.join() === ord.join() && cur[key] && (x == null || was[id] === x)) return false;
+    const s = freeze(z);
+    s.order = ord; if (x != null) s[key][id] = x;
+    save(); flip(z, () => apply(z)); return true;
   }
-  function step(z, c, d) { // keyboard: one place earlier or later
-    const ord = orderOf(z).filter((id) => { const x = items(z).find((k) => idOf(k) === id); return x && x.offsetParent; }); // visible cards only
-    const all = orderOf(z), id = idOf(c), i = ord.indexOf(id), j = i + d;
-    if (i < 0 || j < 0 || j >= ord.length) return;
-    const other = ord[j], a = all.filter((x) => x !== id);
+  const shown = (z, id) => { const k = items(z).find((q) => idOf(q) === id); return !!k && k.getClientRects().length > 0; };
+  function step(z, c, d) { // keyboard: up and down swap with the card above or below in the same columns
+    const lanes = lanesOf(z), n = cols(z), id = idOf(c), sp = (k) => Math.min(spanOf(z, items(z).find((q) => idOf(q) === k)), n);
+    const meets = (k) => lanes[k] < lanes[id] + sp(id) && lanes[id] < lanes[k] + sp(k);
+    const all = orderOf(z), col = all.filter((k) => k === id || (shown(z, k) && meets(k)));
+    const i = col.indexOf(id), j = i + d;
+    if (i < 0 || j < 0 || j >= col.length) return;
+    const other = col[j], a = all.filter((k) => k !== id);
     a.splice(a.indexOf(other) + (d > 0 ? 1 : 0), 0, id);
-    setOrder(z, a);
-    say(`${nameOf(c)}: place ${j + 1} of ${ord.length}`);
+    setPlace(z, a);
+    say(`${nameOf(c)}: place ${j + 1} of ${col.length} in its column`);
     c.scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
+  }
+  function slide(z, c, d) { // keyboard: left and right move the card sideways by its own width
+    const n = cols(z), sp = Math.min(spanOf(z, c), n), x0 = lanesOf(z)[idOf(c)], x = Math.max(0, Math.min(n - sp, x0 + d * sp));
+    if (x === x0) return step(z, c, d);
+    setPlace(z, orderOf(z), idOf(c), x);
+    say(`${nameOf(c)}: moved ${d < 0 ? 'left' : 'right'}`);
   }
   // smooth moves: remember where each card was, apply, then slide them from there (FLIP)
   function flip(z, fn) {
@@ -182,15 +273,19 @@
     document.body.append(ghost); c.classList.add('eg-lay-src'); document.body.classList.add('eg-lay-dragging');
     let x = e.clientX, y = e.clientY, raf = 0, last = '';
     const place = () => { ghost.style.translate = `${x - ox}px ${y - oy}px`; };
-    const target = () => {
-      const hit = document.elementFromPoint(x, y), t = hit && hit.closest('.eg-zone > *');
-      if (!t || t === c || t.parentElement !== z || !idOf(t)) return;
-      const b = t.getBoundingClientRect(), cx = b.left + b.width / 2, cy = b.top + b.height / 2;
-      const after = y > cy + b.height / 4 ? true : y < cy - b.height / 4 ? false : x > cx;
-      const key = idOf(t) + (after ? '+' : '-'); if (key === last) return; last = key;
+    const target = () => { // the card's left edge picks its columns; the card under the pointer (or the last one above it) its place
+      const hit = document.elementFromPoint(x, y); if (!hit || hit.closest('.eg-zone') !== z) return;
+      const t = hit.closest('.eg-zone > *');
+      const n = cols(z), g = gapOf(z), zr = z.getBoundingClientRect(), cw = (zr.width - g * (n - 1)) / n, sp = Math.min(spanOf(z, c), n);
+      const lane = Math.max(0, Math.min(n - sp, Math.round((x - ox - zr.left) / (cw + g))));
       const ord = orderOf(z).filter((id) => id !== idOf(c));
-      ord.splice(ord.indexOf(idOf(t)) + (after ? 1 : 0), 0, idOf(c));
-      setOrder(z, ord);
+      let at;
+      if (t === c) at = orderOf(z).indexOf(idOf(c)); // over its own placeholder: only the columns can change
+      else if (t && t.parentElement === z && idOf(t)) { const b = t.getBoundingClientRect(); at = ord.indexOf(idOf(t)) + (y > b.top + b.height / 2 ? 1 : 0); }
+      else { at = 0; ord.forEach((id, i) => { const k = items(z).find((q) => idOf(q) === id); if (k && k.getClientRects().length && k.getBoundingClientRect().top < y) at = i + 1; }); }
+      const key = at + ':' + lane; if (key === last) return; last = key;
+      ord.splice(at, 0, idOf(c));
+      setPlace(z, ord, idOf(c), lane);
     };
     const tick = () => { // follows the pointer and scrolls the page near the top and bottom edges
       raf = 0;
@@ -204,7 +299,7 @@
     const end = () => {
       cancelAnimationFrame(raf); ghost.remove(); c.classList.remove('eg-lay-src'); document.body.classList.remove('eg-lay-dragging');
       grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end);
-      const vis = orderOf(z).filter((id) => { const k = items(z).find((q) => idOf(q) === id); return k && k.offsetParent; });
+      const vis = orderOf(z).filter((id) => shown(z, id));
       say(`${nameOf(c)}: place ${vis.indexOf(idOf(c)) + 1} of ${vis.length}`);
     };
     place();
