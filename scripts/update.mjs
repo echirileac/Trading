@@ -2117,6 +2117,21 @@ function range20(daily) {
   const lo = Math.min(...rows.map((r) => (r.l > 0 ? r.l : r.c))), hi = Math.max(...rows.map((r) => (r.h > 0 ? r.h : r.c)));
   return hi > lo ? [lo, hi] : undefined;
 }
+// today's price line for the market switcher's sparkline: the last session's closes (it ends at the first gap over 2 h,
+// or 24 h back), thinned to at most 48 points, rounded one place finer than the price. b: previous close, the line's baseline.
+function sparkOf(out) {
+  const rows = (out.price.intraday || []).map((r) => (Array.isArray(r) ? [r[0], r[1]] : [r.t, r.c])).filter(([t, c]) => t > 0 && c > 0);
+  if (rows.length < 2) return undefined;
+  const lastT = rows.at(-1)[0];
+  let i = rows.length - 1;
+  while (i > 0 && rows[i][0] - rows[i - 1][0] < 2 * 36e5 && lastT - rows[i - 1][0] <= 864e5) i--;
+  const sess = rows.slice(i);
+  if (sess.length < 3) return undefined;
+  const n = 48, t0 = sess[0][0], span = Math.max(1, lastT - t0), out2 = [];
+  for (const [t, c] of sess) { const k = Math.min(n - 1, Math.floor(((t - t0) / span) * (n - 1))); if (out2.length && out2.at(-1)[0] === k) out2[out2.length - 1] = [k, c]; else out2.push([k, c]); }
+  const d = Math.min(6, (out.meta.decimals ?? 3) + 1);
+  return { v: out2.map(([, c]) => round(c, d)), b: out.price.prevClose ? round(out.price.prevClose, d) : undefined };
+}
 function summary(out, m, error) {
   if (!out) return { id: m.id, name: m.name, symbol: m.symbol, category: m.category, exchange: m.exchange || '', tv: m.tv || undefined, error };
   const h = out.forecast.horizons;
@@ -2124,6 +2139,7 @@ function summary(out, m, error) {
     market: out.market, ai: out.ai?.status === 'ok' ? { stance: out.ai.stance, headline: out.ai.headline } : null, bias: out.forecast.bias, score: out.forecast.score, h: Object.fromEntries(Object.entries(h).map(([k, v]) => [k, { center: v.center, changePct: v.changePct, pUp: v.pUp, lo68: v.lo68, hi68: v.hi68, events: v.events && v.events.length ? v.events : undefined }])),
     tf: out.mtf?.verdict ? { id: out.mtf.verdict.id, dir: out.mtf.verdict.dir, title: out.mtf.verdict.title, l: MTF.TF_ORDER.map((k) => (out.mtf.tfs[k]?.ready ? out.mtf.tfs[k].label[0] : '-')).join('') } : undefined,
     r20: range20(out.price.daily), rsi: out.forecast.rsi, next: out.events && out.events[0] ? { id: out.events[0].id, name: out.events[0].name, date: out.events[0].date, at: out.events[0].at, allDay: out.events[0].allDay || undefined } : null, asOf: out.price.asOf, tgOff: TG_OFF.has(String(m.id).toUpperCase()) || undefined,
+    sp: sparkOf(out), // today's line for the switcher's sparkline
     alT: out.alerts && out.alerts.log && out.alerts.log.length ? out.alerts.log.map((x) => Math.round(Date.parse(x.t) / 1000)).filter(Number.isFinite) : undefined, // alert times (unix s) for the page's unread badge
     error };
 }
