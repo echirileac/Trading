@@ -176,6 +176,18 @@
     if (m.changePct != null) c.append(el('span', { class: 'td' }, ' today'));
     return c;
   };
+  // today's price line (index.json sp: { v: closes, b: previous close }), green or red with today's change, the previous
+  // close as a dotted baseline. Drawn in a 100 x 24 box stretched to the card; the stroke keeps its width.
+  const wlSpark = (m) => {
+    const v = m.sp?.v; if (!v || v.length < 3) return null;
+    const b = m.sp.b, all = b > 0 ? [...v, b] : v, lo = Math.min(...all), hi = Math.max(...all), rg = hi - lo || 1;
+    const y = (c) => (1.5 + (1 - (c - lo) / rg) * 21).toFixed(2), x = (i) => ((i / (v.length - 1)) * 100).toFixed(2);
+    const line = v.map((c, i) => `${x(i)},${y(c)}`).join(' ');
+    const s = el('span', { class: 'sp ' + cls(m.changePct), 'aria-hidden': 'true' });
+    s.innerHTML = `<svg viewBox="0 0 100 24" preserveAspectRatio="none">${b > 0 ? `<line class="bl" x1="0" x2="100" y1="${y(b)}" y2="${y(b)}"/>` : ''}`
+      + `<polygon class="ar" points="0,24 ${line} 100,24"/><polyline points="${line}"/></svg>`;
+    return s;
+  };
   function drawWatchlist() {
     if (!INDEX || !INDEX.markets) return; // the market list has not loaded yet (e.g. the hash changed during the first load)
     const nav = $('wl'); nav.replaceChildren();
@@ -191,6 +203,7 @@
         el('span', { class: 'p' }, cur.last != null ? fmtNum(cur.last, cur.decimals ?? 3) : '…'),
         el('span', { class: 'nm' }, wlSub(cur)),
         el('span', { class: 'c ' + cls(cur.changePct) }, cur.changePct != null ? sp(cur.changePct) : ''));
+      const tsp = wlSpark(cur); if (tsp) tog.append(tsp);
       if (INDEX.markets.length < 2) tog.disabled = true;
       tog.addEventListener('click', () => wlOpen(!nav.classList.contains('open')));
       nav.classList.toggle('open', open);
@@ -210,6 +223,7 @@
       b.append(name, tk, el('div', { class: 'nm' }, wlSub(m)), el('div', { class: 's' }, m.id === 'NATGAS' ? 'Henry Hub' : m.symbol),
         el('div', { class: 'p' }, m.last != null ? fmtNum(m.last, dec) : (m.error ? 'No data' : '…')),
         wlChg(m));
+      const spk = wlSpark(m); if (spk) b.append(spk);
       // Forecast on its own line, in its own colour: today's move and the model's lean for the next session are different things.
       const fh = m.changePct != null && m.h?.[H];
       if (fh && fh.pUp != null) {
