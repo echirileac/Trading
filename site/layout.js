@@ -2,6 +2,7 @@
 // Each page has one layout zone (.eg-zone[data-zone]) whose cards carry data-card (a stable id) and data-name (what the controls call it).
 // Wide zones (960 px and up) are a 12-column grid; narrower ones are 2 columns, where a card is full or half width. Cards are packed
 // like a masonry wall: the grid has 1 px rows and each card spans its own height plus the gap, so short cards fill in beside tall ones.
+// A zone with the class eg-even (the Watchlist tiles) uses real rows instead, so the cards in a row stretch to the tallest one (CSS in index.html).
 // Moving a card only changes its CSS `order`, never its place in the page: the TradingView chart is an iframe and would reload if moved.
 // Settings: localStorage 'eg-layout' = { v: 1, zones: { <zone>: { order: [ids], w: { id: span of 12 }, n: { id: 1 | 2 } } } }, only what differs from the default.
 (() => {

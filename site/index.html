@@ -257,6 +257,10 @@
   .eg-zone.eg-laid > * { grid-column: span var(--eg-span, 12); grid-row-end: span var(--eg-rows, 1); align-self: start; min-width: 0; }
   .eg-zone.eg-laid { margin-bottom: -18px; } /* each card's span includes the gap below it; the last one's is not needed */
   @media (max-width: 760px) { .eg-zone { gap: 14px; } .eg-zone.eg-laid { margin-bottom: -14px; } }
+  /* even rows (the Watchlist tiles): real grid rows instead of the masonry wall, so every card in a row stretches to the tallest one */
+  .eg-zone.eg-laid.eg-even { grid-auto-rows: auto; row-gap: var(--space-18); align-items: stretch; margin-bottom: 0; }
+  .eg-zone.eg-laid.eg-even > * { grid-row-end: auto; align-self: stretch; }
+  @media (max-width: 760px) { .eg-zone.eg-laid.eg-even { row-gap: var(--space-14); } }
   /* the Customise button in the top bar */
   #eg-customise svg { width: 18px; height: 18px; }
   #eg-customise[aria-pressed="true"] { background: var(--btn); border-color: var(--btn); color: var(--on-btn); }
@@ -730,7 +734,7 @@
 
   /* markets view */
   .eg-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 18px; }
-  .eg-tile { display: grid; gap: 14px; text-align: left; padding: 22px; border-radius: var(--r-container); background: var(--panel); border: 1px solid var(--line); color: var(--fg); font: inherit; cursor: pointer; }
+  .eg-tile { display: flex; flex-direction: column; gap: var(--space-14); text-align: left; padding: 22px; border-radius: var(--r-container); background: var(--panel); border: 1px solid var(--line); color: var(--fg); font: inherit; cursor: pointer; }
   .eg-tile:hover { border-color: var(--accent); }
   .eg-tile[aria-current="true"] { border-color: var(--accent); background: radial-gradient(120% 120% at 0% 0%, var(--glow), transparent 60%), var(--panel); }
   .eg-tile .t1 { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
@@ -751,6 +755,7 @@
   .eg-tile .tf { background: none; padding: 0; display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
   .eg-tile .tfa { letter-spacing: 3px; }
   .eg-tile .tags { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+  .eg-tile .ev { margin-top: auto; } /* the next release sits at the foot of the tile when its row is taller */
   .eg-tile .ev { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 8px 12px; border-radius: var(--r-inner-sm); background: var(--warn-soft); }
   .eg-tile .ev::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--neutral); flex: none; }
   .eg-tile .ev.none { background: none; padding: 8px 0; color: var(--muted); }
@@ -1498,7 +1503,7 @@
         <button class="btn main" type="button" id="eg-add">+ Add market</button>
       </div>
     </div>
-    <div class="eg-tiles eg-zone" data-zone="markets" id="eg-tiles"></div>
+    <div class="eg-tiles eg-zone eg-even" data-zone="markets" id="eg-tiles"></div>
     <details class="card ov" id="ov">
       <summary>All markets at a glance</summary>
       <div class="tbl-wrap"><table class="ov-table" id="ov-table"></table></div>
