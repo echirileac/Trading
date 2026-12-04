@@ -1024,7 +1024,7 @@
     const H = S.H, box = $('eg-tiles'); box.replaceChildren();
     const arrow = (c) => el('span', { class: c === 'u' ? 'up' : c === 'd' ? 'down' : 'flat' }, c === 'u' ? '▲' : c === 'd' ? '▼' : c === 's' ? '◆' : '·');
     for (const m of I.markets) {
-      const b = el('button', { type: 'button', class: 'eg-tile', 'aria-current': String(m.id === S.CUR_ID) });
+      const b = el('button', { type: 'button', class: 'eg-tile', 'aria-current': String(m.id === S.CUR_ID), 'data-card': m.id, 'data-name': nameOf(m) }); // data-card: layout.js keeps its place and size
       const dec = m.decimals != null ? m.decimals : 3;
       const t1 = el('div', { class: 't1' }), nm = el('div');
       nm.append(el('div', { class: 'nm' }, nameOf(m)), el('div', { class: 'sb' }, `${m.id === 'NATGAS' ? 'Henry Hub' : [m.symbol, m.exchange].filter(Boolean).join(' · ')}${m.market ? ' · ' + (m.market === 'open' ? 'open' : m.market === 'break' ? 'daily break' : 'closed') : ''}`));
