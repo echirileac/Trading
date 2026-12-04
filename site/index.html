@@ -249,9 +249,54 @@
   .eg-menu a, .eg-menu button { display: block; text-align: left; padding: 10px 12px; border-radius: var(--r-menu-item); color: var(--fg); text-decoration: none; font-size: 14px; background: none; border: 0; cursor: pointer; }
   .eg-menu a:hover, .eg-menu button:hover { background: var(--panel2); }
 
-  .eg-grid { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
-  .eg-main { flex: 999 1 620px; min-width: 0; display: grid; gap: 18px; }
-  .eg-side { flex: 1 1 340px; min-width: 0; display: grid; gap: 18px; }
+  /* ---------- layout zones (layout.js): every page's cards sit on a grid the viewer can rearrange ----------
+     Wide: 12 columns; narrow (under 960 px of zone width): 2 columns, a card full or half width. layout.js sets --eg-cols on the zone and
+     --eg-span / --eg-rows / order on each card; rows are 1 px so cards pack like a masonry wall. Before layout.js runs, cards simply stack. */
+  .eg-zone { display: grid; gap: 18px; min-width: 0; }
+  .eg-zone.eg-laid { grid-template-columns: repeat(var(--eg-cols, 12), minmax(0, 1fr)); grid-auto-rows: 1px; grid-auto-flow: row dense; row-gap: 0; align-items: start; }
+  .eg-zone.eg-laid > * { grid-column: span var(--eg-span, 12); grid-row-end: span var(--eg-rows, 1); align-self: start; min-width: 0; }
+  .eg-zone.eg-laid { margin-bottom: -18px; } /* each card's span includes the gap below it; the last one's is not needed */
+  @media (max-width: 760px) { .eg-zone { gap: 14px; } .eg-zone.eg-laid { margin-bottom: -14px; } }
+  /* the Customise button in the top bar */
+  #eg-customise svg { width: 18px; height: 18px; }
+  #eg-customise[aria-pressed="true"] { background: var(--btn); border-color: var(--btn); color: var(--on-btn); }
+  /* customising: each card gets a dashed outline, a bar with a drag handle and − / + size buttons, and a resize corner.
+     The card's own controls (tabs, chart, links) are covered so a tap cannot trigger them; the page still scrolls everywhere but the handles. */
+  body.eg-editing .eg-zone > * { position: relative; isolation: isolate; }
+  .eg-lay { position: absolute; inset: 0; z-index: var(--z-bar); border-radius: inherit; outline: 2px dashed var(--accent); outline-offset: -2px;
+    background: color-mix(in srgb, var(--bg) 45%, transparent); cursor: default; }
+  .eg-lay-bar { position: relative; display: flex; align-items: center; gap: 8px; margin: 8px;
+    padding: 6px; border-radius: var(--r-control); background: var(--panel); border: 1px solid var(--line); box-shadow: var(--float); }
+  .eg-lay-bar .btn.icon { min-height: 36px; width: 36px; border-radius: var(--r-nested); }
+  .eg-lay-bar svg { width: 18px; height: 18px; }
+  .eg-lay-grip { cursor: grab; touch-action: none; border-color: var(--accent); color: var(--accent-text); }
+  body.eg-lay-dragging, body.eg-lay-dragging * { cursor: grabbing !important; -webkit-user-select: none; user-select: none; }
+  .eg-lay-name { flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .eg-lay-size { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+  .eg-lay-size b { min-width: 34px; text-align: center; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .eg-lay-size .btn:disabled { opacity: .4; cursor: default; }
+  .eg-lay-corner { position: absolute; right: 0; bottom: 0; width: 36px; height: 36px; display: grid; place-items: center; padding: 0; border: 0; background: none;
+    color: var(--accent-text); cursor: ew-resize; touch-action: none; }
+  .eg-lay-corner svg { width: 20px; height: 20px; }
+  .eg-lay-src > .eg-lay { background: var(--accent-soft); }
+  .eg-lay-src > :not(.eg-lay) { opacity: .25; }
+  .eg-lay-sizing > .eg-lay { outline-style: solid; }
+  .eg-lay-ghost { position: fixed; left: 0; top: 0; z-index: var(--z-tour); pointer-events: none; display: grid; place-items: center; padding: 12px;
+    font-size: 14px; font-weight: 600; color: var(--fg); background: var(--panel); border: 2px solid var(--accent); border-radius: var(--r-container); box-shadow: var(--shadow); opacity: .92; }
+  .eg-laybar { position: fixed; z-index: var(--z-nav); left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 20px); translate: -50% 0; width: min(720px, calc(100vw - 32px));
+    display: flex; align-items: center; gap: 12px 16px; padding: 12px 12px 12px 18px; background: var(--panel); border: 1px solid var(--accent); border-radius: var(--r-container); box-shadow: var(--shadow); }
+  .eg-laybar-t { flex: 1 1 auto; display: grid; gap: 2px; min-width: 0; font-size: 13px; }
+  .eg-laybar-t b { font-size: 14px; }
+  .eg-laybar-h { color: var(--muted); }
+  .eg-laybar-b { display: flex; gap: 8px; flex: none; }
+  body.eg-editing .eg-top { opacity: 0; pointer-events: none; }
+  body.eg-editing .wrap { padding-bottom: 160px; }
+  @media (max-width: 760px) {
+    .eg-laybar { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 78px); padding: 10px 10px 10px 16px; }
+    body.eg-nav-compact .eg-laybar { bottom: calc(max(12px, env(safe-area-inset-bottom)) + 64px); }
+    .eg-laybar-h { display: none; }
+    body.eg-editing .wrap { padding-bottom: 220px; }
+  }
 
   /* forecast: range first, lean small */
   .seg, .eg-seg { display: inline-grid; grid-auto-flow: column; background: var(--panel2); border-radius: var(--r-control); padding: 4px; gap: 2px; }
@@ -1419,6 +1464,7 @@
     <div class="eg-nav-fade" aria-hidden="true"></div>
     <div class="eg-sp"></div>
     <span class="eg-pulse" id="eg-pulse" title="How fresh the data is"><i></i><span id="eg-pulse-t">Loading…</span></span>
+    <button class="btn icon" id="eg-customise" type="button" aria-pressed="false" title="Customise layout: move and resize cards" aria-label="Customise layout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="9" height="7"/><rect x="15" y="4" width="5" height="7"/><rect x="4" y="13" width="5" height="7"/><path d="M12 13h8v7h-8zM17.5 17.5l2.5 2.5"/></svg></button>
     <button class="btn theme-btn" id="theme" type="button" aria-label="Colour theme"></button>
     <button class="btn icon" id="lock-btn" type="button" title="Forget the password on this device" aria-label="Lock the site" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg></button>
     <button type="button" class="eg-burger" id="eg-burger" aria-label="Show the top bar" aria-expanded="true" title="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h14"/></svg></button>
@@ -1452,7 +1498,7 @@
         <button class="btn main" type="button" id="eg-add">+ Add market</button>
       </div>
     </div>
-    <div class="eg-tiles" id="eg-tiles"></div>
+    <div class="eg-tiles eg-zone" data-zone="markets" id="eg-tiles"></div>
     <details class="card ov" id="ov">
       <summary>All markets at a glance</summary>
       <div class="tbl-wrap"><table class="ov-table" id="ov-table"></table></div>
@@ -1463,7 +1509,8 @@
 
   <!-- ===================== Market ===================== -->
   <section class="eg-view" data-view="market" aria-label="Market">
-    <section class="card eg-hero" aria-live="polite">
+    <div class="eg-grid eg-zone" data-zone="market">
+    <section class="card eg-hero" data-card="hero" data-name="Price" aria-live="polite">
       <div class="eg-hero-l">
         <div class="sym"><span class="dot" id="dot"></span><h1 id="m-name">Loading…</h1> <span class="pill" id="m-pill"></span></div>
         <div class="hero needs-data">
@@ -1483,9 +1530,7 @@
       </div>
     </section>
 
-    <div class="eg-grid">
-      <div class="eg-main">
-        <section class="card eg-fc needs-data" id="eg-fc" aria-live="polite">
+        <section class="card eg-fc needs-data" data-card="forecast" data-name="Forecast" id="eg-fc" aria-live="polite">
           <div class="fc-head"><h2 id="fc-title">Forecast</h2>
             <nav class="seg" role="tablist" aria-label="Forecast horizon"><button role="tab" data-h="1">1 day</button><button role="tab" data-h="3">3 days</button><button role="tab" data-h="5">5 days</button></nav>
           </div>
@@ -1505,12 +1550,12 @@
           </div>
         </section>
 
-        <div class="eg-disagree needs-data" id="eg-disagree" role="note" aria-labelledby="eg-dis-h" hidden>
+        <div class="eg-disagree needs-data" data-card="disagree" data-name="Signals disagree" id="eg-disagree" role="note" aria-labelledby="eg-dis-h" hidden>
           <div class="eg-dis-top"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17v.5"/></svg><div><b id="eg-dis-h">Signals disagree</b><p id="eg-disagree-t"></p></div></div>
           <div class="eg-dis-sigs" id="eg-dis-sigs"></div>
         </div>
 
-        <section class="card view-live" id="pc-card">
+        <section class="card view-live" data-card="chart" data-name="Chart" id="pc-card">
     <div class="pc-hz" id="pc-hz" aria-hidden="true"><nav class="seg" role="tablist" aria-label="Forecast horizon"><button role="tab" data-h="1" tabindex="-1">1 day</button><button role="tab" data-h="3" tabindex="-1">3 days</button><button role="tab" data-h="5" tabindex="-1">5 days</button></nav></div>
     <div class="pc-head">
       <h2>Chart</h2>
@@ -1555,7 +1600,7 @@
     </div>
   </section>
 
-        <section class="card eg-tabs" aria-label="Market details">
+        <section class="card eg-tabs" data-card="details" data-name="Market details" aria-label="Market details">
           <div class="eg-tabsentry" aria-hidden="true"></div>
           <div class="eg-tabhead">
           <div class="eg-tablist" role="tablist" aria-label="Market details">
@@ -1655,46 +1700,45 @@
             </div>
           </div>
         </section>
-      </div>
 
-      <aside class="eg-side" aria-label="Signals">
-        <section class="card ai needs-data" id="ai-card" aria-live="polite">
+        <section class="card ai needs-data" data-card="ai" data-name="AI analyst" id="ai-card" aria-live="polite">
           <div class="fc-head"><span>AI analyst</span><span class="bias" id="ai-stance" hidden></span></div>
           <div id="ai-body"></div>
           <button class="btn eg-why" type="button" id="eg-why" aria-expanded="false" aria-controls="ai-body">Why? Read the full note</button>
         </section>
-        <section class="card needs-data">
+        <section class="card needs-data" data-card="session" data-name="Today's session">
           <h2>Today's session</h2>
           <p class="note" id="intra-note">Today's range, where price opened and where it is now versus the previous close.</p>
           <div class="spark" id="intra"></div>
         </section>
-        <section class="card needs-data"><div class="fc-tf" id="fc-tf" hidden></div></section>
-        <section class="card needs-data">
+        <section class="card needs-data" data-card="timeframes" data-name="Timeframes"><div class="fc-tf" id="fc-tf" hidden></div></section>
+        <section class="card needs-data" data-card="signals" data-name="What the model sees">
           <h2>What the model sees</h2>
           <p class="note" id="score-note"></p>
           <div id="signals"></div>
         </section>
-      </aside>
     </div>
   </section>
 
   <!-- ===================== Alerts ===================== -->
   <section class="eg-view" data-view="alerts" aria-labelledby="eg-al-h">
     <div class="eg-pagehead"><div><h1 id="eg-al-h">Alerts</h1><p>Every market in one feed, newest first. The same alerts go to Telegram where it is switched on.</p></div></div>
-    <section class="card" id="eg-tg-card" hidden>
+    <div class="eg-zone" data-zone="alerts">
+    <section class="card" data-card="telegram" data-name="Telegram" id="eg-tg-card" hidden>
       <h2>Telegram</h2>
       <p class="note">Switch a market's Telegram alerts on or off. It opens a pre-filled request on GitHub: press Create there, and the switch updates about 2 minutes later.</p>
       <div class="eg-tgl" id="eg-tgl"></div>
     </section>
-    <section class="card">
+    <section class="card" data-card="feed" data-name="Alert feed">
       <div class="eg-filter" id="eg-al-f" role="group" aria-label="Filter alerts"></div>
       <div id="eg-feed"><p class="note">Loading alerts…</p></div>
     </section>
-    <section class="card needs-data" id="al-card">
+    <section class="card needs-data" data-card="how" data-name="How alerts work" id="al-card">
       <h2>How alerts work</h2>
       <p class="note" id="al-note"></p>
       <ul class="ev-list al-list" id="al-list"></ul>
     </section>
+    </div>
   </section>
 
   <!-- ===================== Track record ===================== -->
@@ -1704,8 +1748,8 @@
     </div>
     <div class="tr-body" id="tr-body">
     <div class="pc-hz" id="tr-hz" aria-hidden="true"><nav class="seg" role="tablist" aria-label="Forecast horizon"><button role="tab" data-h="1" tabindex="-1">1 day</button><button role="tab" data-h="3" tabindex="-1">3 days</button><button role="tab" data-h="5" tabindex="-1">5 days</button></nav></div>
-    <div class="tr-cards">
-    <section class="card needs-data" id="eg-trv" hidden aria-labelledby="eg-trv-h">
+    <div class="tr-cards eg-zone" data-zone="record">
+    <section class="card needs-data" data-card="glance" data-name="At a glance" id="eg-trv" hidden aria-labelledby="eg-trv-h">
       <h2 class="eg-h2" id="eg-trv-h">At a glance</h2>
       <div class="trv-score" id="eg-trv-score"></div>
       <h3 class="sub">Forecast vs what happened</h3>
@@ -1714,7 +1758,7 @@
       <p class="trv-legend" id="eg-trv-legend"><span><i class="k68"></i>likely range (68%)</span><span><i class="k90"></i>wide range (90%)</span><span><i class="dot in"></i>closed inside the likely range</span><span><i class="dot mid"></i>inside the wide range</span><span><i class="dot out"></i>outside</span><span><i class="dot pend"></i>pending</span></p>
       <div id="eg-trv-sig-wrap"><h3 class="sub">Which signals pointed the right way</h3><div class="trv-sig" id="eg-trv-sig"></div></div>
     </section>
-    <section class="card needs-data" id="track-card">
+    <section class="card needs-data" data-card="log" data-name="Published and backtested" id="track-card">
       <h2 class="eg-h2">Published and backtested</h2>
       <p class="note" id="track-note"></p>
       <div class="tbl-wrap"><table class="tr-stats" id="track-stats"></table></div>
@@ -1810,8 +1854,9 @@
 </div>
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
+<script src="layout.js?v=1"></script>
 <script src="app.js?v=24"></script>
-<script src="edison.js?v=45"></script>
+<script src="edison.js?v=46"></script>
 <script src="pwa.js?v=1"></script>
 </body>
 </html>
