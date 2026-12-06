@@ -1,7 +1,7 @@
 (() => {
   const $ = (id) => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
-  let DATA = null, lastFetch = 0;
+  let DATA = null, DATA_ID = null, lastFetch = 0;
   let H = Number((location.hash.match(/^#([135])d$/) || [])[1] || 3);
 
   let DEC = 3, CUR = '$';
@@ -131,10 +131,13 @@
       let r = await getData(`data/m/${CUR_ID}.json`);
       if (!r.ok && CUR_ID === 'NATGAS') r = await getData('data/latest.json');
       if (!r.ok) throw new Error(r.status === 404 ? 'not built yet' : 'HTTP ' + r.status);
-      DATA = r.data;
+      DATA = r.data; DATA_ID = CUR_ID;
       lastFetch = Date.now();
       render();
     } catch (e) {
+      // A refresh of the market already on screen that hit a network hiccup (the phone just woke up, no signal for a moment):
+      // keep the numbers shown and try again shortly, instead of blanking the page.
+      if (DATA && DATA_ID === CUR_ID && (e instanceof TypeError || /^HTTP 5/.test(e.message))) return;
       // No data for this market: hide every price, forecast and news section so the previous market's numbers cannot stay on screen.
       DATA = null;
       $('tg').hidden = true;
@@ -1764,6 +1767,7 @@
   window.MW = {
     state: mwState, peek, select: (id) => select(id), openSearch, issueUrl, render: () => render(),
     setLines: (arr) => { EXTRA_LINES = Array.isArray(arr) ? arr : []; applyExtraLines(); },
+    refresh, lastFetch: () => lastFetch,
     chartView: () => pcView(), gauge, scoreGauge, fmt: (v, d) => fmtNum(v, d), usd: (v, d) => usd(v, d), ago, dayName, chartTip
   };
 
@@ -1772,5 +1776,20 @@
   setInterval(load, 60 * 1000);
   window.addEventListener('keydown', (e) => { if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); openSearch(); } });
   setInterval(statusLine, 15 * 1000);
-  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastFetch > 30000) load(); });
+  // Coming back to the page (home-screen app reopened, tab shown again, phone unlocked) is handled in pwa.js, which calls refresh().
+  // refresh() fetches at once; iOS can wake the app before its connection is ready, so a failed try is repeated a few times.
+  let refreshing = null;
+  function refresh() {
+    if (refreshing) return refreshing;
+    refreshing = (async () => {
+      for (let i = 0; i < 4 && !document.hidden; i++) {
+        const before = lastFetch;
+        await load();
+        if (lastFetch !== before || !DATA) break; // fresh data on screen (or a market with no data, where waiting does not help)
+        await new Promise((ok) => setTimeout(ok, 1500 * (i + 1)));
+      }
+    })().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+  window.addEventListener('online', () => refresh());
 })();
