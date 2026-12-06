@@ -2,7 +2,7 @@
   const $ = (id) => document.getElementById(id);
   const NS = 'http://www.w3.org/2000/svg';
   let DATA = null, DATA_ID = null, lastFetch = 0;
-  let H = Number((location.hash.match(/^#([135])d$/) || [])[1] || 3);
+  let H = Number((location.hash.match(/^#([135])d$/) || [])[1] || 1); // 1-day forecast unless the address picks another
 
   let DEC = 3, CUR = '$';
   const usd = (v, d) => (v == null || !isFinite(v) ? '—' : CUR + Number(v).toLocaleString('en-US', { minimumFractionDigits: d === undefined ? DEC : DEC > 3 ? DEC - 1 : d, maximumFractionDigits: d === undefined ? DEC : DEC > 3 ? DEC - 1 : d }));

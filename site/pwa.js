@@ -28,6 +28,8 @@
   }
   const busy = () => { const a = document.activeElement; return a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.id !== 'search'; };
   function reload() {
+    // Opening the app again starts on the 1-day forecast, like a fresh launch (the market stays).
+    try { history.replaceState(null, '', location.href.replace(/\/[135]d$/, '/1d')); } catch (e) { /* keep the address */ }
     const b = document.getElementById('eg-brand');
     if (b && typeof b.click === 'function') b.click(); else location.reload(); // the logo spins, then reloads
   }
