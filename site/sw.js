@@ -26,7 +26,10 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.endsWith('/sw.js')) return;
   e.respondWith((async () => {
     try {
-      const res = await fetch(req);
+      // The page itself always comes straight from the server (never the browser's 10-minute copy), so a newly published version shows at once.
+      // (A navigation request cannot be re-sent with new options, so it is fetched by its address; a redirect falls back to the plain request.)
+      let res = req.mode === 'navigate' ? await fetch(req.url, { cache: 'no-store', credentials: 'same-origin' }) : await fetch(req);
+      if (res.redirected && req.mode === 'navigate') res = await fetch(req);
       if (res.ok && res.type === 'basic') {
         const copy = res.clone();
         e.waitUntil(caches.open(CACHE).then((c) => c.put(keyOf(url), copy)).catch(() => {}));
