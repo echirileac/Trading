@@ -763,7 +763,7 @@
 
     // 3) signals
     const sigBox = $('eg-trv-sig'); sigBox.replaceChildren();
-    const names = { trend: 'Trend', momentum: 'Momentum', mtf: 'Timeframes', rsi: 'RSI', news: 'News' };
+    const names = { trend: 'Trend', momentum: 'Momentum', mtf: 'Timeframes', rsi: 'RSI', news: 'News', weather: 'Weather' };
     const sigs = Object.entries((L.n >= 20 ? L.signals : B.signals) || {}).filter(([, v]) => v && v[1] >= 10);
     $('eg-trv-sig-wrap').hidden = !sigs.length;
     sigs.sort((a, b) => b[1][0] / b[1][1] - a[1][0] / a[1][1]).forEach(([id, [hit, tot]], i) => {
@@ -1317,7 +1317,8 @@
     trend: 'Price above or below its 20-day average',
     momentum: 'How far the price moved over the last 5 sessions',
     rsi: 'Bets on a pull-back after big runs: above 70 leans down, below 30 leans up',
-    mtf: 'The 15-minute, 1-hour and daily charts read together'
+    mtf: 'The 15-minute, 1-hour and daily charts read together',
+    weather: 'Natural gas: is the 2-week US weather forecast colder (leans up) or warmer (leans down) than a day ago'
   };
   const sgn = (x, d = 2) => (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(d);
   const cell = (cls, ...kids) => { const c = el('div', { role: 'cell', class: cls || null }); c.append(...kids); return c; };
