@@ -52,7 +52,7 @@ jobs:
           AI_MODEL: ${{ vars.AI_MODEL }}          # optional repo variable, default claude-sonnet-5-5
           AI_EVERY_MIN: ${{ vars.AI_EVERY_MIN }}  # optional, default 60
           NEWS_AI_MODELS: ${{ vars.NEWS_AI_MODELS }}          # optional Groq fallback list for headlines, default openai/gpt-oss-20b,openai/gpt-oss-120b,qwen/qwen3.8-27b
-          NEWS_AI_CATEGORIES: ${{ vars.NEWS_AI_CATEGORIES }}  # optional, default equity,etf (add energy,metal,index,fx,crypto to extend)
+          NEWS_AI_CATEGORIES: ${{ vars.NEWS_AI_CATEGORIES }}  # optional, default equity,etf,energy (add metal,index,fx,crypto to extend)
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}  # optional: alerts to Telegram (bot from @BotFather)
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}      # optional: your chat with the bot
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}            # optional: the page asks for this password; data is published encrypted
@@ -65,6 +65,7 @@ jobs:
           ALERT_STEP_PCT: ${{ vars.ALERT_STEP_PCT }}             # optional, default 0.5 (% move between price alerts; 0 = off)
           ALERT_STEP_MARKETS: ${{ vars.ALERT_STEP_MARKETS }}     # optional, e.g. NATGAS,BRENT (default all)
           MTF_WEIGHT: ${{ vars.MTF_WEIGHT }}                     # optional, default 0.15: share of the lean given to the timeframe reading (0 = shown, not counted; max 0.5)
+          WEATHER_WEIGHT: ${{ vars.WEATHER_WEIGHT }}             # optional, default 0.2: natural gas only, share of the lean given to the weather outlook (0 = shown, not counted; max 0.5)
           # SITE_URL: "https://your-custom-domain.example/"   # only if you use a custom domain
       - uses: actions/configure-pages@v6
       # 15 Nov 2026: two deploys in a row failed with "No artifacts named github-pages were found",

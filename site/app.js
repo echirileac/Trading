@@ -1273,7 +1273,7 @@
     const box = $('signals'); box.replaceChildren();
     for (const s of f.signals) {
       const row = el('div', { class: 'sig' });
-      const top = sigTop(`${s.name} · ${s.id === 'mtf' && !s.weight ? 'not counted' : Math.round(s.weight * 100) + '%'}`, s.value);
+      const top = sigTop(`${s.name} · ${(s.id === 'mtf' || s.id === 'weather') && !s.weight ? 'not counted' : Math.round(s.weight * 100) + '%'}`, s.value);
       const bar = scoreGauge(s.value, s.name);
       // RSI: the gauge shows both where RSI sits and whether it counts (the value on the right is what it adds)
       row.append(top, s.gauge ? rsiGauge(s.gauge) : bar, el('div', { class: 'sig-detail' }, s.detail));
@@ -1281,7 +1281,7 @@
       const tk = DATA.track, bt = tk && tk.backtest && tk.backtest[H] && tk.backtest[H].signals && tk.backtest[H].signals[s.id], lv = tk && tk.live && tk.live[H] && tk.live[H].signals && tk.live[H].signals[s.id];
       const rate = (x) => `${Math.round(100 * x[0] / x[1])}% of ${x[1]}`;
       const parts = [];
-      if (s.id === 'news') parts.push('no backtest (old news cannot be replayed)'); else if (bt && bt[1] >= 10) parts.push(`backtest ${s.id === 'mtf' ? '(daily chart only) ' : ''}${rate(bt)}`);
+      if (s.id === 'news') parts.push('no backtest (old news cannot be replayed)'); else if (s.id === 'weather') parts.push('no backtest (old weather forecasts are not stored)'); else if (bt && bt[1] >= 10) parts.push(`backtest ${s.id === 'mtf' ? '(daily chart only) ' : ''}${rate(bt)}`);
       else if (s.id === 'rsi' && tk && tk.backtest) parts.push(`backtest counted only ${bt ? bt[1] : 0} time${bt && bt[1] === 1 ? '' : 's'}, too few to score`);
       if (lv && lv[1] >= 5) parts.push(`published ${rate(lv)}`); else if (tk) parts.push('published record still building');
       if (tk && parts.length) row.append(el('div', { class: 'sig-detail' }, `Pointed the right way over ${H} session${H > 1 ? 's' : ''}: ${parts.join(' · ')}. 50% is a coin flip.`));

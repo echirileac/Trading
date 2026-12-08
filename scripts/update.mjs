@@ -15,6 +15,7 @@ import { pbkdf2Sync, createCipheriv, createDecipheriv, randomBytes } from 'node:
 import { gzipSync, gunzipSync } from 'node:zlib';
 import * as MTF from './mtf.mjs';
 import * as LEARN from './learn.mjs';
+import * as WX from './weather.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'site', 'data', 'latest.json');
@@ -747,6 +748,10 @@ const WEIGHT = { news: 0.45, trend: 0.2, momentum: 0.15, rsi: 0.2 };
 const MTF_WEIGHT_DEFAULT = 0.15;
 const MTF_WEIGHT = (() => { const v = String(process.env.MTF_WEIGHT ?? '').trim(); const n = Number(v); return v === '' || !isFinite(n) ? MTF_WEIGHT_DEFAULT : clamp(n, 0, 0.5); })();
 const W = { ...Object.fromEntries(Object.entries(WEIGHT).map(([k, v]) => [k, round(v * (1 - MTF_WEIGHT), 4)])), mtf: MTF_WEIGHT };
+// Natural gas only: the weather outlook signal (scripts/weather.mjs) takes WEATHER_WEIGHT of the lean once it has a forecast
+// from about a day ago to compare with; the other signals share what is left in their usual proportions. Default 20%
+// (asked for 8 Dec 2026). The repo variable WEATHER_WEIGHT overrides it (0 = shown but not counted, max 0.5).
+const WEATHER_WEIGHT = (() => { const v = String(process.env.WEATHER_WEIGHT ?? '').trim(); const n = Number(v); return v === '' || !isFinite(n) ? 0.2 : clamp(n, 0, 0.5); })();
 const DRIFT_K = 0.25; // drift per day = score x DRIFT_K x daily volatility. Backtest fit (Nov 2026, 5 markets, ~980 forecasts): 0.20 +/- 0.17, so 0.25 stays
 // Width of the wide (90%) range in volatility units. A normal curve says 1.645, but over the last year only 87-89% of closes
 // landed inside that; 1.75 gives 90.5% / 90.1% / 89.5% at 1 / 3 / 5 days. The 68% range (z = 1) covered 69-70% and is unchanged.
@@ -803,13 +808,15 @@ function buildForecast(px, news, now, opts = { calendar: 'ng' }) {
 
   // the timeframe reading takes its share only once at least one timeframe has enough bars; until then the other
   // signals keep their full weights (a reading of 0 would only water the lean down)
-  const Wf = opts.mtf?.ready ? W : { ...WEIGHT, mtf: 0 };
+  let Wf = opts.mtf?.ready ? W : { ...WEIGHT, mtf: 0 };
+  if (opts.weather) { const ww = opts.weather.ready ? WEATHER_WEIGHT : 0; Wf = { ...Object.fromEntries(Object.entries(Wf).map(([k, v]) => [k, round(v * (1 - ww), 4)])), weather: ww }; }
   const signals = [
     { id: 'news', name: 'News sentiment', weight: Wf.news, value: newsSig, detail: `${recent.length} trusted stories in the last 72h (${recent.filter((n) => n.read && ['full', 'partial'].includes(n.read.status)).length} read in full or in part, ${recent.filter((n) => n.read && n.read.status === 'summary').length} paywalled summaries${nAi ? `, ${nAi} scored by AI` : ''}${offTopic ? `; ${offTopic} set aside as not about this market` : ''}), recency-weighted score ${newsRaw.toFixed(2)}` },
     { id: 'trend', name: 'Trend vs 20-day average', weight: Wf.trend, value: trendSig, detail: s20 ? `Price ${(100 * (last / s20 - 1)).toFixed(1)}% vs 20-day average $${s20.toFixed(3)}` : 'Not enough history' },
     { id: 'momentum', name: '5-day momentum', weight: Wf.momentum, value: momSig, detail: `${(100 * (Math.exp(ret5) - 1)).toFixed(1)}% over 5 sessions` },
     { id: 'rsi', name: 'Overbought / oversold (RSI 14)', weight: Wf.rsi, value: rsiSig, detail: rsiDetail(r, zone), ...(r == null ? {} : { gauge: { v: round(r, 1), lo: RSI_LO, hi: RSI_HI, ramp: RSI_RAMP, zone } }) },
-    ...(opts.mtf ? [{ id: 'mtf', name: 'Timeframes together (15 min, 1 hour, 1 day)', weight: Wf.mtf, value: opts.mtf.value, detail: opts.mtf.detail }] : [])
+    ...(opts.mtf ? [{ id: 'mtf', name: 'Timeframes together (15 min, 1 hour, 1 day)', weight: Wf.mtf, value: opts.mtf.value, detail: opts.mtf.detail }] : []),
+    ...(opts.weather ? [{ id: 'weather', name: 'Weather outlook (US heating demand)', weight: Wf.weather, value: opts.weather.value, detail: opts.weather.detail }] : [])
   ].map((s) => ({ ...s, value: round(s.value, 3), contribution: round(s.value * s.weight, 3) }));
   const score = clamp(signals.reduce((t, s) => t + s.value * s.weight, 0), -1, 1);
   const driftPerDay = score * DRIFT_K * sigma;
@@ -1289,7 +1296,7 @@ function thinIntraday(rows, now) {
   return out;
 }
 const pctOf = (w) => `${Math.round(w * 1000) / 10}%`;
-const METHOD = 'Ranges = live price x exp(drift x days +/- z x daily volatility x sqrt(days)); volatility blends 20- and 60-session realised volatility; drift = weighted signal score x 0.25 x daily volatility. 68% band z=1, 90% band z=1.75 (wider than the textbook 1.645, which covered only 87-89% of closes in the backtest). Self-tuning ranges: per market and horizon, the 68th and 90th percentiles of past misses (in volatility units, newer forecasts weighted more with a ' + LEARN.HALF_LIFE + '-session half-life, pulled toward z=1 and 1.75 while evidence is thin, limited to z ' + LEARN.LIMITS.z68.join('-') + ' and ' + LEARN.LIMITS.z90.join('-') + ') give learned widths. They run in shadow and replace the standard widths only after scoring better on forecasts they had not seen, first in a walk-forward replay of the past year, then on at least ' + LEARN_LIVE_MIN + ' live forecasts (interval score: width plus a penalty for each close outside); they step back if the evidence turns. Signals: news sentiment from trusted outlets (' + pctOf(W.news) + '), trend vs 20-day average (' + pctOf(W.trend) + '), 5-day momentum (' + pctOf(W.momentum) + '), RSI mean reversion (' + pctOf(W.rsi) + ')' + (W.mtf ? ', the 15-minute, 1-hour and daily charts read together (' + pctOf(W.mtf) + ')' : '') + '. Each horizon targets the daily close that many sessions ahead (the first one is the next close at least 6 hours away). Volatility has a floor per asset class (0.25% a day for currencies up to 1.2% for energy and crypto). The higher/lower split is a model lean, not a calibrated probability: by construction it stays between 40% and 60% at 1 day and between 29% and 71% at 5 days.' + (W.mtf ? ' The timeframe share applies once the charts have enough bars; until then the other signals keep their full weights.' : ' The 15-minute, 1-hour and daily charts are also read together (trend, momentum, classic patterns); that reading is shown and scored like the other signals but does not move the forecast yet.');
+const METHOD = 'Ranges = live price x exp(drift x days +/- z x daily volatility x sqrt(days)); volatility blends 20- and 60-session realised volatility; drift = weighted signal score x 0.25 x daily volatility. 68% band z=1, 90% band z=1.75 (wider than the textbook 1.645, which covered only 87-89% of closes in the backtest). Self-tuning ranges: per market and horizon, the 68th and 90th percentiles of past misses (in volatility units, newer forecasts weighted more with a ' + LEARN.HALF_LIFE + '-session half-life, pulled toward z=1 and 1.75 while evidence is thin, limited to z ' + LEARN.LIMITS.z68.join('-') + ' and ' + LEARN.LIMITS.z90.join('-') + ') give learned widths. They run in shadow and replace the standard widths only after scoring better on forecasts they had not seen, first in a walk-forward replay of the past year, then on at least ' + LEARN_LIVE_MIN + ' live forecasts (interval score: width plus a penalty for each close outside); they step back if the evidence turns. Signals: news sentiment from trusted outlets (' + pctOf(W.news) + '), trend vs 20-day average (' + pctOf(W.trend) + '), 5-day momentum (' + pctOf(W.momentum) + '), RSI mean reversion (' + pctOf(W.rsi) + ')' + (W.mtf ? ', the 15-minute, 1-hour and daily charts read together (' + pctOf(W.mtf) + ')' : '') + '. Each horizon targets the daily close that many sessions ahead (the first one is the next close at least 6 hours away). Volatility has a floor per asset class (0.25% a day for currencies up to 1.2% for energy and crypto). The higher/lower split is a model lean, not a calibrated probability: by construction it stays between 40% and 60% at 1 day and between 29% and 71% at 5 days.' + (W.mtf ? ' The timeframe share applies once the charts have enough bars; until then the other signals keep their full weights.' : ' The 15-minute, 1-hour and daily charts are also read together (trend, momentum, classic patterns); that reading is shown and scored like the other signals but does not move the forecast yet.') + ' Natural gas only: a weather outlook signal (' + pctOf(WEATHER_WEIGHT) + ' of the lean, the others scaled down to make room) compares the free Open-Meteo 2-week forecast for 14 US cities, weighted by winter gas use, with the forecast read about a day earlier; more heating degree days (colder) leans up, fewer leans down. It counts once a day-old forecast exists to compare with.';
 
 async function loadPrev(base, rel, now) {
   if (base && !OFFLINE) { try { const j = unseal(await get(`${base}data/${rel}?t=${now}`, { type: 'json', retries: 0 })); if (j?.price) return j; } catch { /* none */ } }
@@ -1577,7 +1584,7 @@ const NEWS_AI_MODELS = (() => {
     .map((x) => (/^(gemini|groq)\//.test(x) ? x : `groq/${x}`));
   return list.some((x) => x.startsWith('gemini/')) ? list : [...GEMINI_NEWS_MODELS.map((x) => `gemini/${x}`), ...list];
 })();
-const NEWS_AI_CATEGORIES = (process.env.NEWS_AI_CATEGORIES || 'equity,etf').split(',').map((x) => x.trim()).filter(Boolean);
+const NEWS_AI_CATEGORIES = (process.env.NEWS_AI_CATEGORIES || 'equity,etf,energy').split(',').map((x) => x.trim()).filter(Boolean);
 const NEWS_AI_BATCH = 20;          // headlines per request in the build (the watcher sends up to 40 across markets)
 const NEWS_ALERTS_ON = (process.env.ALERT_TYPES || 'news').split(',').map((x) => x.trim()).includes('news');
 const NEWS_AI_RETRY_MIN = 4;       // after a failed attempt, wait for the next news refresh
@@ -1970,6 +1977,28 @@ async function sendAlerts(base, now) {
   console.log(`::notice title=Alerts::${total} new alert(s); ${sent} of ${msgs.length} Telegram message(s) sent${quiet ? ' silently (quiet hours)' : ''}`);
 }
 
+// ---------- weather outlook for natural gas (free Open-Meteo forecast, see scripts/weather.mjs) ----------
+// Read about hourly; the snapshots of the last two days travel in m/NATGAS.json (weather.hist) so each build can compare
+// today's outlook with the one from about a day ago. A failed read keeps the older snapshots.
+async function weatherFor(prev, now) {
+  let hist = Array.isArray(prev?.weather?.hist) ? prev.weather.hist : [];
+  const status = [];
+  if (!hist.length || now - hist.at(-1).t > (WX.EVERY_MIN - 1) * 60e3) {
+    try {
+      const p = nyParts(new Date(now)), today = `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+      const days = WX.hddByDate(await get(WX.url(), { type: 'json', timeout: 20000 }), today);
+      hist = WX.addSnapshot(hist, { t: now, days });
+      status.push({ name: 'Weather outlook (Open-Meteo)', ok: true });
+    } catch (e) {
+      status.push({ name: 'Weather outlook (Open-Meteo)', ok: false, error: String(e.message || e).slice(0, 160) });
+      console.log(`::warning title=Weather outlook::${String(e.message || e).slice(0, 160)}`);
+    }
+  } else status.push({ name: `Weather outlook (Open-Meteo, reused, refreshes every ~${WX.EVERY_MIN} min)`, ok: true });
+  const s = WX.signal(hist, now);
+  console.log(`weather::${s.ready ? `change ${s.delta} HDD over ${s.days} days vs ${s.hours} h ago, reading ${s.value.toFixed(2)}` : s.detail}`);
+  return { signal: { ready: s.ready, value: s.value, detail: s.detail }, out: { at: hist.at(-1)?.t ? new Date(hist.at(-1).t).toISOString() : null, ready: s.ready, delta: s.delta ?? null, days: s.days ?? null, hours: s.hours ?? null, total: s.total ?? null, next: hist.at(-1)?.days || null, hist }, status };
+}
+
 // ---------- NATGAS (CNBC quote + self-maintained history) ----------
 const NATGAS = { id: 'NATGAS', name: 'Natural gas (Henry Hub)', symbol: 'NG front month', category: 'energy', provider: 'cnbc', tv: 'OANDA:NATGASUSD', instrument: 'Henry Hub natural gas, NYMEX front-month futures (NG=F)' };
 async function buildNatgas(base, now) {
@@ -1980,9 +2009,10 @@ async function buildNatgas(base, now) {
   await aiScoreNews(NATGAS, news, prev?.news, now);
   const tf = mtfFor(NATGAS, px, prev, log, now);
   const bt = backtest(px, { category: 'energy' }), L = learnRanges(NATGAS, bt, log, prev, now);
-  const fc = buildForecast(px, news, now, { calendar: 'ng', category: 'energy', hol: holKind(NATGAS), mtf: tf.signal, z: L?.z });
+  const wx = await weatherFor(prev, now);
+  const fc = buildForecast(px, news, now, { calendar: 'ng', category: 'energy', hol: holKind(NATGAS), mtf: tf.signal, weather: wx.signal, z: L?.z });
   const out = packOutput(NATGAS, px, news, fc, now, marketStatus(new Date(now)));
-  out.mtf = tf.out; out.learn = L?.out;
+  out.mtf = tf.out; out.learn = L?.out; out.weather = wx.out; out.sources.push(...wx.status);
   await trackRecord(NATGAS, px, fc, out, prev, log, now, { calendar: 'ng', category: 'energy', hol: holKind(NATGAS), bt, learn: L });
   await attachEvents(NATGAS, out, prev, now);
   out.ai = await aiFor(NATGAS, out, prev?.ai, now);
