@@ -238,10 +238,19 @@
       b.addEventListener('click', () => { wlOpen(false); select(m.id); });
       list.append(b);
     }
+    // wider screens: fold the strip into one-line chips (name, price, change) and back; remembered per browser.
+    // Phones already show the strip as a dropdown, so CSS hides this button there.
+    const small = wlSmall();
+    nav.classList.toggle('compact', small);
+    const fold = el('button', { class: 'wl-fold', type: 'button', 'aria-expanded': String(!small), 'aria-label': small ? 'Expand market cards' : 'Collapse market cards', title: small ? 'Expand cards' : 'Collapse cards' });
+    fold.addEventListener('click', () => { try { localStorage.setItem('wl-compact', small ? '0' : '1'); } catch { /* this visit only */ } WL_SMALL = !small; drawWatchlist(); nav.querySelector('.wl-fold')?.focus(); });
+    nav.append(fold);
     drawOverview();
     emit('mw:index');
   }
 
+  let WL_SMALL = null;
+  function wlSmall() { if (WL_SMALL == null) { try { WL_SMALL = localStorage.getItem('wl-compact') === '1'; } catch { WL_SMALL = false; } } return WL_SMALL; }
   function wlOpen(on) {
     const nav = $('wl'), tog = nav.querySelector('.wl-tog');
     nav.classList.toggle('open', !!on);
