@@ -16,6 +16,7 @@ import { gzipSync, gunzipSync } from 'node:zlib';
 import * as MTF from './mtf.mjs';
 import * as LEARN from './learn.mjs';
 import * as WX from './weather.mjs';
+import * as FADE from './newsfade.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'site', 'data', 'latest.json');
@@ -378,6 +379,8 @@ const TRUSTED = [
   'reuters', 'bloomberg', 'natural gas intelligence', 'ngi', 'fxempire', 'fx empire', 'barchart', 'nasdaq', 'energy intelligence',
   's&p global', 'spglobal', 'eia', 'energy information administration', 'investing.com', 'marketwatch', 'wall street journal', 'wsj',
   'cnbc', 'financial times', 'argus', 'rbn energy', 'trading economics', 'tradingeconomics', 'oilprice', 'associated press', 'ap news',
+  // Reuters energy wires reposted in full (they carry the overnight gas wraps hours before US outlets do)
+  'business recorder', 'brecorder', 'pipeline and gas journal', 'pgjonline',
   'rigzone', 'icis', 'platts', 'kpler', 'american gas association', 'aga', 'world oil', 'hart energy', 'forbes', 'yahoo finance', 'morningstar',
   // stock coverage: these write most of the day-to-day news on mid-cap companies
   "barron's", 'barrons', 'motley fool', 'fool.com', 'benzinga', 'zacks', 'seeking alpha', 'seekingalpha', 'tipranks', 'thestreet',
@@ -801,8 +804,11 @@ function buildForecast(px, news, now, opts = { calendar: 'ng' }) {
   const recentAll = (news.items || []).filter((n) => now - Date.parse(n.publishedAt) < 72 * 36e5);
   const recent = recentAll.filter((n) => !(n.ai && n.ai.rel === false)); // stories the AI judged not to be about this market
   const nAi = recent.filter((n) => n.ai).length, offTopic = recentAll.length - recent.length;
+  // stories the price has since moved clearly against count less (see newsfade.mjs)
+  FADE.annotate(news.items, px, last, sigma);
+  const faded = recent.filter((n) => n.fade != null).length;
   let wsum = 0, ssum = 0;
-  for (const n of recent) { const age = (now - Date.parse(n.publishedAt)) / 36e5; const w = Math.pow(0.5, age / 18); wsum += w; ssum += w * n.score; }
+  for (const n of recent) { const age = (now - Date.parse(n.publishedAt)) / 36e5; const w = Math.pow(0.5, age / 18) * (n.fade ?? 1); wsum += w; ssum += w * n.score; }
   const newsRaw = wsum > 0 ? ssum / wsum : 0;
   const newsSig = Math.tanh(newsRaw * 0.9);
 
@@ -811,7 +817,7 @@ function buildForecast(px, news, now, opts = { calendar: 'ng' }) {
   let Wf = opts.mtf?.ready ? W : { ...WEIGHT, mtf: 0 };
   if (opts.weather) { const ww = opts.weather.ready ? WEATHER_WEIGHT : 0; Wf = { ...Object.fromEntries(Object.entries(Wf).map(([k, v]) => [k, round(v * (1 - ww), 4)])), weather: ww }; }
   const signals = [
-    { id: 'news', name: 'News sentiment', weight: Wf.news, value: newsSig, detail: `${recent.length} trusted stories in the last 72h (${recent.filter((n) => n.read && ['full', 'partial'].includes(n.read.status)).length} read in full or in part, ${recent.filter((n) => n.read && n.read.status === 'summary').length} paywalled summaries${nAi ? `, ${nAi} scored by AI` : ''}${offTopic ? `; ${offTopic} set aside as not about this market` : ''}), recency-weighted score ${newsRaw.toFixed(2)}` },
+    { id: 'news', name: 'News sentiment', weight: Wf.news, value: newsSig, detail: `${recent.length} trusted stories in the last 72h (${recent.filter((n) => n.read && ['full', 'partial'].includes(n.read.status)).length} read in full or in part, ${recent.filter((n) => n.read && n.read.status === 'summary').length} paywalled summaries${nAi ? `, ${nAi} scored by AI` : ''}${offTopic ? `; ${offTopic} set aside as not about this market` : ''}${faded ? `; ${faded} count less because the price has since moved against them` : ''}), recency-weighted score ${newsRaw.toFixed(2)}` },
     { id: 'trend', name: 'Trend vs 20-day average', weight: Wf.trend, value: trendSig, detail: s20 ? `Price ${(100 * (last / s20 - 1)).toFixed(1)}% vs 20-day average $${s20.toFixed(3)}` : 'Not enough history' },
     { id: 'momentum', name: '5-day momentum', weight: Wf.momentum, value: momSig, detail: `${(100 * (Math.exp(ret5) - 1)).toFixed(1)}% over 5 sessions` },
     { id: 'rsi', name: 'Overbought / oversold (RSI 14)', weight: Wf.rsi, value: rsiSig, detail: rsiDetail(r, zone), ...(r == null ? {} : { gauge: { v: round(r, 1), lo: RSI_LO, hi: RSI_HI, ramp: RSI_RAMP, zone } }) },
@@ -1528,7 +1534,7 @@ async function aiFor(m, out, prevAi, now) {
     keyLevels: f.levels,
     timeframes: out.mtf?.verdict ? { verdict: out.mtf.verdict.title, ...Object.fromEntries(MTF.TF_ORDER.filter((k) => out.mtf.tfs[k]?.ready).map((k) => [k, { reading: out.mtf.tfs[k].label, detail: out.mtf.tfs[k].text, patterns: out.mtf.tfs[k].patterns.map((x) => `${x.name} (${x.ago} bar${x.ago === 1 ? '' : 's'} ago)`) }])) } : undefined,
     quantModel: { bias: f.bias, score: f.score, dailyVolatilityPct: round(f.sigmaDaily * 100, 2), signals: f.signals.map((x) => ({ name: x.name, value: x.value, detail: x.detail })), horizons: f.horizons },
-    news: (out.news.items || []).filter((n) => !(n.ai && n.ai.rel === false)).slice(0, 15).map((n) => ({ title: n.title, source: n.source, hoursAgo: round((now - Date.parse(n.publishedAt)) / 36e5, 1), read: n.read?.status || 'headline', modelScore: n.score, scoredBy: n.ai ? 'ai' : 'keywords', keyPhrases: n.read?.keyPhrases || [] }))
+    news: (out.news.items || []).filter((n) => !(n.ai && n.ai.rel === false)).slice(0, 15).map((n) => ({ title: n.title, source: n.source, hoursAgo: round((now - Date.parse(n.publishedAt)) / 36e5, 1), read: n.read?.status || 'headline', modelScore: n.score, scoredBy: n.ai ? 'ai' : 'keywords', priceSincePct: n.since ?? null, keyPhrases: n.read?.keyPhrases || [] }))
   };
   try {
     let userMsg = `Write the analyst note for this market data:\n${JSON.stringify(payload)}`;

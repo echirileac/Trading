@@ -1712,6 +1712,8 @@
       meta.append(el('span', { class: 'chip ' + tag[1] }, tag[0]));
       if (n.ai) meta.append(el('span', { class: 'aib', title: `Scored by ${n.ai.m || 'AI'}: ${n.ai.s > 0 ? '+' : ''}${n.ai.s} on a -2 to +2 scale` }, 'AI'));
       meta.append(el('span', { class: 'rd rd-' + r.status, title: r.reason || '' }, readTxt), el('span', {}, n.source), el('span', {}, ago(n.publishedAt)));
+      // price change since the story was published; a story the price has moved clearly against counts less
+      if (n.since != null && !off) meta.append(el('span', { class: 'since' + (n.fade != null ? ' against' : ''), title: n.fade != null ? `The price has moved against this story since it was published, so it counts ${Math.round(100 * n.fade)}% in the news signal` : 'Price change since this story was published' }, `Price since ${n.since > 0 ? '+' : ''}${n.since.toFixed(1)}%${n.fade != null ? ' · already reversed' : ''}`));
       if (off) li.classList.add('off');
       li.append(a, meta);
       if (n.ai && n.ai.why) li.append(el('div', { class: 'kp' }, 'AI: ' + n.ai.why));
