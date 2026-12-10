@@ -1033,21 +1033,34 @@
     calUpdate();
   }
   let CAL_KEY = '';
+  // TradingView rates the weekly EIA reports as low importance, so the "Main" view (medium and high) never shows them.
+  // Energy markets open on "All US" so the gas storage and oil reports are in the calendar; the choice is kept per kind of market.
+  const calKind = () => ((DATA && DATA.meta) ? DATA.meta.category : 'energy') === 'energy' ? 'energy' : 'other';
+  const calMode = () => (store('cal-mode', {})[calKind()] || (calKind() === 'energy' ? 'all' : 'main'));
   function calUpdate() { // the calendar loads only when the card is open
     const box = $('cal-box');
     if (!$('cal').open) return;
-    const theme = isLight() ? 'light' : 'dark';
-    if (theme === CAL_KEY && box.firstChild) return;
-    CAL_KEY = theme; box.replaceChildren();
+    const theme = isLight() ? 'light' : 'dark', mode = calMode();
+    for (const b of $('cal-mode').querySelectorAll('button')) b.setAttribute('aria-selected', String(b.dataset.mode === mode));
+    $('cal-note').textContent = mode === 'all'
+      ? 'All United States releases, low importance included (EIA gas storage, EIA oil inventories, rig counts), in your local time.'
+      : 'Medium and high importance; United States, euro area, United Kingdom, China, in your local time.';
+    const key = theme + ':' + mode;
+    if (key === CAL_KEY && box.firstChild) return;
+    CAL_KEY = key; box.replaceChildren();
     const wrap = el('div', { class: 'tradingview-widget-container' });
     wrap.append(el('div', { class: 'tradingview-widget-container__widget' }));
     const sc = document.createElement('script');
     sc.type = 'text/javascript'; sc.async = true;
     sc.src = 'https://s3.tradingview.com/external-embedding/embed-widget-events.js';
-    sc.text = JSON.stringify({ colorTheme: theme, isTransparent: false, width: '100%', height: '100%', locale: 'en', importanceFilter: '0,1', countryFilter: 'us,eu,gb,cn' });
+    sc.text = JSON.stringify({ colorTheme: theme, isTransparent: false, width: '100%', height: '100%', locale: 'en', importanceFilter: mode === 'all' ? '-1,0,1' : '0,1', countryFilter: mode === 'all' ? 'us' : 'us,eu,gb,cn' });
     sc.addEventListener('error', () => { box.replaceChildren(el('p', { class: 'note', style: 'padding:16px' }, 'The calendar could not load (blocked by the network or an ad blocker).')); CAL_KEY = ''; });
     wrap.append(sc); box.append(wrap);
   }
+  $('cal-mode').addEventListener('click', (ev) => {
+    const b = ev.target.closest('button[data-mode]'); if (!b) return;
+    const m = store('cal-mode', {}); m[calKind()] = b.dataset.mode; keep('cal-mode', m); calUpdate();
+  });
   $('cal').open = !!store('cal-open', false);
   $('cal').addEventListener('toggle', () => { keep('cal-open', $('cal').open); calUpdate(); });
 

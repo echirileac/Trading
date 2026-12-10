@@ -484,6 +484,9 @@
   details.cal summary, details.tf-how summary { cursor: pointer; font-size: 14px; color: var(--muted); }
   details.tf-how { margin-top: 18px; }
   details.tf-how summary { padding: 6px 0; } /* a comfortable tap target, level with the cards above */
+  .cal-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: 10px; }
+  .cal-bar .note { margin: 0; flex: 1 1 260px; }
+  .cal-bar .seg { margin-left: auto; } /* controls sit on the right */
   .cal-box { height: 480px; margin-top: 12px; border: 1px solid var(--line); border-radius: var(--r-inner); overflow: hidden; }
   .cal-box .tradingview-widget-container, .cal-box .tradingview-widget-container__widget { width: 100%; height: 100%; }
   .eg-method p, .eg-method li { font-size: 14px; color: var(--muted); line-height: 1.6; }
@@ -1664,7 +1667,13 @@
             <ul class="ev-list needs-data" id="ev-list"></ul>
             <details class="cal" id="cal">
               <summary>Economic calendar (TradingView)</summary>
-              <p class="note" style="margin:10px 0 0">Medium and high importance; United States, euro area, United Kingdom, China, in your local time.</p>
+              <div class="cal-bar">
+                <p class="note" id="cal-note">Medium and high importance; United States, euro area, United Kingdom, China, in your local time.</p>
+                <div class="seg" role="tablist" aria-label="Which events to show" id="cal-mode">
+                  <button type="button" role="tab" data-mode="main" aria-selected="true">Main</button>
+                  <button type="button" role="tab" data-mode="all" aria-selected="false" title="All US releases, including the EIA gas storage and oil reports">All US</button>
+                </div>
+              </div>
               <div class="cal-box" id="cal-box"></div>
               <p class="pc-credit"><a href="https://www.tradingview.com/economic-calendar/" target="_blank" rel="noopener nofollow">Economic calendar by TradingView</a></p>
             </details>
@@ -1882,7 +1891,7 @@
 
 <script src="vendor/lightweight-charts-4.2.3.js"></script>
 <script src="layout.js?v=2"></script>
-<script src="app.js?v=27"></script>
+<script src="app.js?v=28"></script>
 <script src="edison.js?v=47"></script>
 <script src="pwa.js?v=3"></script>
 </body>
