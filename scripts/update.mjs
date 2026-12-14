@@ -961,7 +961,8 @@ function parseFomc(html) {
 // Reads the schedule pages (each every CAL_EVERY_H hours) and keeps the last good copy in data/calendar.json.
 async function loadCalendars(base, now) {
   let prev = null;
-  try {
+  if (PREV_LOCAL) { try { prev = await readLocal('calendar.json'); } catch { /* not there yet */ } }
+  if (!prev) try {
     if (base && !OFFLINE) prev = unseal(await get(`${base}data/calendar.json?t=${now}`, { type: 'json', retries: 0 }));
     else prev = unseal(JSON.parse(await readFile(join(DATA_DIR, 'calendar.json'), 'utf8')));
   } catch { /* first run */ }
@@ -1216,6 +1217,7 @@ function learnRanges(m, bt, log, prev, now) {
 async function loadTrack(id, prev, now) {
   const empty = () => ({ id, since: null, open: [], done: [] });
   const valid = (j) => (j && Array.isArray(j.open) && Array.isArray(j.done) ? j : null);
+  if (PREV_LOCAL) { try { const j = valid(await readLocal(`h/${id}.json`)); if (j) return j; } catch { /* not there yet */ } }
   if (BASE && !OFFLINE) {
     for (let i = 0; i < 3; i++) {
       try {
@@ -1288,6 +1290,11 @@ function siteUrl() {
 }
 
 const DATA_DIR = join(ROOT, 'site', 'data');
+// PREV_LOCAL=1: the workflow restored the previous build's files into site/data from the `site-data` branch, which every
+// build pushes to. That copy is always the newest; GitHub Pages can serve a build 15-40 minutes late (13-14 Dec 2026), and
+// building on such an old copy drops the price samples and log entries of the builds in between. So read it first.
+const PREV_LOCAL = process.env.PREV_LOCAL === '1';
+const readLocal = async (rel) => unseal(JSON.parse(await readFile(join(DATA_DIR, rel), 'utf8')));
 const INTRADAY_KEEP_MS = 7 * 864e5; // price samples kept for the chart's day and week views
 const INTRADAY_FULL_MS = 864e5;      // samples arrive every few minutes: all kept for the last day, then one per 5 minutes
 // Older than a day, keep only the latest sample in each 5-minute slot: it carries the session high/low so far,
@@ -1305,6 +1312,7 @@ const pctOf = (w) => `${Math.round(w * 1000) / 10}%`;
 const METHOD = 'Ranges = live price x exp(drift x days +/- z x daily volatility x sqrt(days)); volatility blends 20- and 60-session realised volatility; drift = weighted signal score x 0.25 x daily volatility. 68% band z=1, 90% band z=1.75 (wider than the textbook 1.645, which covered only 87-89% of closes in the backtest). Self-tuning ranges: per market and horizon, the 68th and 90th percentiles of past misses (in volatility units, newer forecasts weighted more with a ' + LEARN.HALF_LIFE + '-session half-life, pulled toward z=1 and 1.75 while evidence is thin, limited to z ' + LEARN.LIMITS.z68.join('-') + ' and ' + LEARN.LIMITS.z90.join('-') + ') give learned widths. They run in shadow and replace the standard widths only after scoring better on forecasts they had not seen, first in a walk-forward replay of the past year, then on at least ' + LEARN_LIVE_MIN + ' live forecasts (interval score: width plus a penalty for each close outside); they step back if the evidence turns. Signals: news sentiment from trusted outlets (' + pctOf(W.news) + '), trend vs 20-day average (' + pctOf(W.trend) + '), 5-day momentum (' + pctOf(W.momentum) + '), RSI mean reversion (' + pctOf(W.rsi) + ')' + (W.mtf ? ', the 15-minute, 1-hour and daily charts read together (' + pctOf(W.mtf) + ')' : '') + '. Each horizon targets the daily close that many sessions ahead (the first one is the next close at least 6 hours away). Volatility has a floor per asset class (0.25% a day for currencies up to 1.2% for energy and crypto). The higher/lower split is a model lean, not a calibrated probability: by construction it stays between 40% and 60% at 1 day and between 29% and 71% at 5 days.' + (W.mtf ? ' The timeframe share applies once the charts have enough bars; until then the other signals keep their full weights.' : ' The 15-minute, 1-hour and daily charts are also read together (trend, momentum, classic patterns); that reading is shown and scored like the other signals but does not move the forecast yet.') + ' Natural gas only: a weather outlook signal (' + pctOf(WEATHER_WEIGHT) + ' of the lean, the others scaled down to make room) compares the free Open-Meteo 2-week forecast for 14 US cities, weighted by winter gas use, with the forecast read about a day earlier; more heating degree days (colder) leans up, fewer leans down. It counts once a day-old forecast exists to compare with.';
 
 async function loadPrev(base, rel, now) {
+  if (PREV_LOCAL) { try { const j = await readLocal(rel); if (j?.price) return j; } catch { /* not there yet */ } }
   if (base && !OFFLINE) { try { const j = unseal(await get(`${base}data/${rel}?t=${now}`, { type: 'json', retries: 0 })); if (j?.price) return j; } catch { /* none */ } }
   try { const j = unseal(JSON.parse(await readFile(join(DATA_DIR, rel), 'utf8'))); if (j?.price) return j; } catch { /* none */ }
   return null;
