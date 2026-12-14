@@ -92,10 +92,32 @@
     return LOCK.asking;
   }
   // fetch + JSON + unlock: { ok, status, data }
+  // Every build also pushes its data files to the repo's `site-data` branch, served by raw.githubusercontent.com within
+  // about 5 minutes. GitHub Pages can serve a build 15-40 minutes late (13-14 Dec 2026), so both copies are read and the
+  // newer one (by its build time) is used; either one alone is enough if the other fails.
+  const MIRROR = (() => {
+    const owner = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : '';
+    const repo = location.pathname.split('/').filter(Boolean)[0];
+    return owner && repo && !/\.html?$/.test(repo) ? `https://raw.githubusercontent.com/${owner}/${repo}/site-data/` : '';
+  })();
+  const stampOf = (j) => String(j?.at || j?.generatedAt || '');
+  async function fetchJson(u) {
+    const r = await fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
+    return r.ok ? { ok: true, j: await r.json() } : { ok: false, status: r.status };
+  }
+  async function fetchNewest(url) {
+    const mirrored = MIRROR && /^data\//.test(url) ? MIRROR + url.slice(5) : '';
+    const [site, mirror] = await Promise.allSettled([fetchJson(url), mirrored ? fetchJson(mirrored) : Promise.reject(new Error('no mirror'))]);
+    const a = site.status === 'fulfilled' && site.value.ok ? site.value.j : null;
+    const b = mirror.status === 'fulfilled' && mirror.value.ok ? mirror.value.j : null;
+    if (a || b) return { ok: true, j: !a ? b : !b ? a : stampOf(b) >= stampOf(a) ? b : a };
+    if (site.status === 'rejected') throw site.reason;
+    return { ok: false, status: site.value.status };
+  }
   async function getData(url) {
-    const r = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
+    const r = await fetchNewest(url);
     if (!r.ok) return { ok: false, status: r.status };
-    const j = await r.json();
+    const j = r.j;
     if (j?.enc !== 1) { $('lock-btn').hidden = true; return { ok: true, data: j }; }
     for (;;) {
       const raw = LOCK.raw || storedKey(j.kdf);
@@ -1780,9 +1802,9 @@
 
   // read a data file with the key this browser already has, never asking for the password (switch health check, Edison Growth extras)
   async function peek(url) {
-    const r = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
+    const r = await fetchNewest(url);
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    const j = await r.json();
+    const j = r.j;
     if (j?.enc !== 1) return j;
     const raw = LOCK.raw || storedKey(j.kdf);
     if (!raw) throw new Error('no saved key');

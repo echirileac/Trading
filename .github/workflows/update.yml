@@ -8,7 +8,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write   # pushes the data files to the site-data branch (see "Publish the data")
   pages: write
   id-token: write
   actions: write
@@ -38,6 +38,18 @@ jobs:
           path: .newswatch
           key: newswatch-${{ github.run_id }}-read
           restore-keys: newswatch-
+      - name: Restore the previous build's data
+        # The site-data branch always holds the newest build's data files. GitHub Pages can serve a build 15-40 minutes
+        # late (13-14 Dec 2026), and a build that starts from such an old copy drops the price samples and log entries of
+        # the builds in between, so the build reads this copy first (PREV_LOCAL) and the live site only as a fallback.
+        continue-on-error: true
+        run: |
+          if git fetch -q --depth 1 origin site-data && git archive FETCH_HEAD | tar -x -C site/data; then
+            echo "PREV_LOCAL=1" >> "$GITHUB_ENV"
+            echo "Restored $(git ls-tree -r --name-only FETCH_HEAD | wc -l) files from site-data"
+          else
+            echo "::warning title=No site-data yet::reading the previous build from the live site instead"
+          fi
       - name: Fetch prices + news, build forecast
         run: node scripts/update.mjs
         env:
@@ -67,6 +79,18 @@ jobs:
           MTF_WEIGHT: ${{ vars.MTF_WEIGHT }}                     # optional, default 0.15: share of the lean given to the timeframe reading (0 = shown, not counted; max 0.5)
           WEATHER_WEIGHT: ${{ vars.WEATHER_WEIGHT }}             # optional, default 0.2: natural gas only, share of the lean given to the weather outlook (0 = shown, not counted; max 0.5)
           # SITE_URL: "https://your-custom-domain.example/"   # only if you use a custom domain
+      - name: Publish the data to the site-data branch
+        # The page reads the data from here (raw.githubusercontent.com, at most ~5 minutes behind) as well as from GitHub
+        # Pages, and shows whichever is newer. One commit, replaced on every build, so the branch never grows.
+        id: mirror
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          d=$(mktemp -d); cp -r site/data/. "$d"; cd "$d"
+          git init -q -b site-data && git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Data $(date -u +%FT%TZ)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" site-data
       - uses: actions/configure-pages@v6
       # 15 Nov 2026: two deploys in a row failed with "No artifacts named github-pages were found",
       # even though the upload step had just finished: GitHub's artifact list lagged behind the upload.
@@ -100,6 +124,7 @@ jobs:
         if: steps.deployment.outcome == 'success' || steps.deployment_retry.outcome == 'success'
         env:
           PAGE_URL: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
+          MIRROR_OK: ${{ steps.mirror.outcome == 'success' }}
         run: |
           built=$(node -e "const j=JSON.parse(require('fs').readFileSync('site/data/index.json','utf8')); console.log(j.generatedAt||j.at||'')")
           live=""
@@ -108,7 +133,12 @@ jobs:
             if [ -n "$live" ] && [[ ! "$live" < "$built" ]]; then echo "Live site is current (built $built, live $live)"; exit 0; fi
             sleep 10
           done
-          echo "::error title=Live site is stale::Deploy reported success, but the live site still shows data from ${live:-nothing} (this run built $built)."
+          if [ "$MIRROR_OK" = "true" ]; then
+            # the page reads the site-data branch too, so a slow Pages deploy no longer leaves it on old data
+            echo "::warning title=GitHub Pages is slow::the live site still shows data from ${live:-nothing} (this run built $built); the page reads the site-data branch meanwhile."
+            exit 0
+          fi
+          echo "::error title=Live site is stale::Deploy reported success, but the live site still shows data from ${live:-nothing} (this run built $built), and the site-data branch was not updated either."
           exit 1
       - name: Make sure the ticker and the news watcher are running
         # Checked every 10 minutes (and on scheduled/push runs) to stay well inside GitHub's
