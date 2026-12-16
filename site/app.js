@@ -472,9 +472,12 @@
     drawLean(h.pUp);
     $('r68').textContent = `${usd(h.lo68, 2)} – ${usd(h.hi68, 2)}`;
     $('r90').textContent = `${usd(h.lo90, 2)} – ${usd(h.hi90, 2)}`;
-    { // self-tuning ranges: say when the published widths are the learned ones
-      const t = $('r-tuned'); t.hidden = !h.tuned;
-      if (h.tuned) { const pct = (z, s0) => { const v = Math.round(100 * (z / s0 - 1)); return `${v < 0 ? '−' : '+'}${Math.abs(v)}%`; }; t.replaceChildren(el('b', {}, 'Self-tuned widths'), document.createTextNode(` · likely range ${pct(h.z68, 1)}, wide range ${pct(h.z90, 1.75)} vs standard, learned from past closes (see Method)`)); }
+    { // self-tuning ranges and lean: say when the published widths or centre are the learned ones
+      const t = $('r-tuned'); t.hidden = !h.tuned && !h.leanTuned;
+      const parts = [];
+      if (h.tuned) { const pct = (z, s0) => { const v = Math.round(100 * (z / s0 - 1)); return `${v < 0 ? '−' : '+'}${Math.abs(v)}%`; }; parts.push(el('b', {}, 'Self-tuned widths'), document.createTextNode(` · likely range ${pct(h.z68, 1)}, wide range ${pct(h.z90, 1.75)} vs standard, learned from past closes (see Method)`)); }
+      if (h.leanTuned && h.centerStd) { if (parts.length) parts.push(el('br')); parts.push(el('b', {}, 'Self-tuned lean'), document.createTextNode(` · centre set by signal weights learned from the track record (standard lean: ${usd(h.centerStd, 2)})`)); }
+      t.replaceChildren(...parts);
     }
     drawFcTimeframes(f);
     drawEvents(h);
@@ -1313,11 +1316,12 @@
   }
   function drawSignals() {
     const f = DATA.forecast;
-    $('score-note').textContent = `Combined score ${f.score > 0 ? '+' : ''}${f.score.toFixed(2)} on a −1 (bearish) to +1 (bullish) scale. Daily volatility ${(f.sigmaDaily * 100).toFixed(1)}%.`;
+    $('score-note').textContent = `Combined score ${f.score > 0 ? '+' : ''}${f.score.toFixed(2)} on a −1 (bearish) to +1 (bullish) scale. Daily volatility ${(f.sigmaDaily * 100).toFixed(1)}%.`
+      + (f.leanTuned ? ` Weights are self-tuned from the track record (standard weights would give ${f.scoreStd > 0 ? '+' : ''}${f.scoreStd.toFixed(2)}).` : '');
     const box = $('signals'); box.replaceChildren();
     for (const s of f.signals) {
       const row = el('div', { class: 'sig' });
-      const top = sigTop(`${s.name} · ${(s.id === 'mtf' || s.id === 'weather') && !s.weight ? 'not counted' : Math.round(s.weight * 100) + '%'}`, s.value);
+      const top = sigTop(`${s.name} · ${(s.id === 'mtf' || s.id === 'weather') && !s.weight ? 'not counted' : Math.round(s.weight * 100) + '%' + (s.weightStd != null ? ` (learned; standard ${Math.round(s.weightStd * 100)}%)` : '')}`, s.value);
       const bar = scoreGauge(s.value, s.name);
       // RSI: the gauge shows both where RSI sits and whether it counts (the value on the right is what it adds)
       row.append(top, s.gauge ? rsiGauge(s.gauge) : bar, el('div', { class: 'sig-detail' }, s.detail));
