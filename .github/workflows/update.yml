@@ -69,13 +69,14 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}      # optional: your chat with the bot
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}            # optional: the page asks for this password; data is published encrypted
           SITE_PASSWORD_OLD: ${{ secrets.SITE_PASSWORD_OLD }}    # only while changing or removing the password: the previous one
-          ALERT_TYPES: ${{ vars.ALERT_TYPES }}                   # optional, default move,level,flip,analyst,event
+          ALERT_TYPES: ${{ vars.ALERT_TYPES }}                   # optional, default move,step,level,flip,analyst,event,news,weather
           ALERT_MARKETS: ${{ vars.ALERT_MARKETS }}               # optional, e.g. NATGAS,BRENT (default all)
           ALERT_QUIET_HOURS: ${{ vars.ALERT_QUIET_HOURS }}       # optional, e.g. 23-7: sent without sound (Bucharest time)
           ALERT_EVENT_LEAD_MIN: ${{ vars.ALERT_EVENT_LEAD_MIN }} # optional, default 60
           ALERT_TZ: ${{ vars.ALERT_TZ }}                         # optional, default Europe/Bucharest
           ALERT_STEP_PCT: ${{ vars.ALERT_STEP_PCT }}             # optional, default 0.5 (% move between price alerts; 0 = off)
           ALERT_STEP_MARKETS: ${{ vars.ALERT_STEP_MARKETS }}     # optional, e.g. NATGAS,BRENT (default all)
+          ALERT_WX_HDD: ${{ vars.ALERT_WX_HDD }}                 # optional, default 10: heating degree days the gas weather outlook must shift before an alert (0 = off)
           MTF_WEIGHT: ${{ vars.MTF_WEIGHT }}                     # optional, default 0.15: share of the lean given to the timeframe reading (0 = shown, not counted; max 0.5)
           WEATHER_WEIGHT: ${{ vars.WEATHER_WEIGHT }}             # optional, default 0.2: natural gas only, share of the lean given to the weather outlook (0 = shown, not counted; max 0.5)
           # SITE_URL: "https://your-custom-domain.example/"   # only if you use a custom domain
