@@ -1715,7 +1715,7 @@
     drawTg();
     const A = DATA.alerts, list = $('al-list');
     list.replaceChildren();
-    const icon = { move: '📈', level: '🧱', flip: '🔄', analyst: '🧠', event: '🗓', step: '', news: '📰' };
+    const icon = { move: '📈', level: '🧱', flip: '🔄', analyst: '🧠', event: '🗓', step: '', news: '📰', weather: '🌡' };
     const all = (A && A.log) || [], open = moreState('alerts');
     const recent = all.filter((x) => isRecent(x.t));
     const items = open ? all : recent;

@@ -1088,8 +1088,8 @@
   }
 
   // ---------- alerts: one feed for every market ----------
-  const AL_TYPES = [['all', 'All'], ['step', 'Price steps'], ['move', 'Big moves'], ['level', 'Levels'], ['flip', 'Model lean'], ['analyst', 'Analyst'], ['news', 'News'], ['event', 'Events']];
-  const AL_ICON = { move: '↗', level: '—', flip: '⇄', analyst: 'AI', event: '◷', news: '≡' };
+  const AL_TYPES = [['all', 'All'], ['step', 'Price steps'], ['move', 'Big moves'], ['level', 'Levels'], ['flip', 'Model lean'], ['analyst', 'Analyst'], ['news', 'News'], ['weather', 'Weather'], ['event', 'Events']];
+  const AL_ICON = { move: '↗', level: '—', flip: '⇄', analyst: 'AI', event: '◷', news: '≡', weather: '°' };
   let AL_F = get('eg-alf', 'all'), AL_M = get('eg-alm', 'all');
   const FEED = { at: 0, rows: null, busy: false, markets: [] };
   async function loadFeed(force) {
