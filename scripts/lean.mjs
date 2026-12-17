@@ -33,16 +33,17 @@ function solve(A, b) {
   return M.map((r, i) => r[n] / r[i]);
 }
 
-// Limits for one coefficient: it may turn around or grow, but never past twice the largest standard coefficient either way.
-export function limits(b0) {
-  const big = Math.max(...Object.values(b0).map(Math.abs), 1e-3);
-  return [-2 * big, 2 * big];
-}
+// Limits for one coefficient: it keeps its sign (a signal's direction is what it means: colder weather leans up, an
+// overbought RSI leans down) and can only fade to 0 or grow to twice its standard size. Turning signals around on a few
+// dozen live forecasts (first version, 16-17 Dec 2026) flipped news and weather on noise.
+export function limits(c0) { return c0 >= 0 ? [0, 2 * c0] : [2 * c0, 0]; }
+export const LIVE_ONLY = ['news', 'weather']; // cannot be replayed: they keep the standard weight until LIVE_SIG_MIN live forecasts
+export const LIVE_SIG_MIN = 60;
 
 // Learned coefficients from scored forecasts (each { k, y, x: {id: value} }), as seen at session `at`.
 // b0: standard coefficients for this horizon {id: weight x DRIFT_K x sqrt(h)}. Returns { b: {id: coef}, n }.
-export function fit(pool, at, b0) {
-  const ids = Object.keys(b0), m = ids.length;
+export function fit(pool, at, b0, hold = []) {
+  const ids = Object.keys(b0).filter((id) => !hold.includes(id)), m = ids.length;
   const A = ids.map(() => new Array(m).fill(0)), rhs = new Array(m).fill(0), v = new Array(m).fill(0);
   let n = 0;
   for (const e of pool) {
@@ -57,12 +58,20 @@ export function fit(pool, at, b0) {
     const lam = PRIOR_N * typ;
     A[i][i] += lam; rhs[i] += lam * b0[ids[i]];
   }
-  const sol = solve(A, rhs);
-  const [lo, hi] = limits(b0);
+  // held signals: their standard contribution is taken off the target, so the others learn around them
+  for (const id of Object.keys(b0)) if (hold.includes(id)) for (let i = 0; i < m; i++) {
+    let s = 0; for (const e of pool) { const w = Math.pow(0.5, Math.max(0, at - e.k) / HALF_LIFE); s += w * (e.x?.[ids[i]] ?? 0) * (e.x?.[id] ?? 0); }
+    rhs[i] -= b0[id] * s;
+  }
+  const sol = m ? solve(A, rhs) : [];
   const b = {};
-  ids.forEach((id, i) => { b[id] = r4(clamp(sol ? sol[i] : b0[id], lo, hi)); });
+  for (const id of Object.keys(b0)) b[id] = b0[id];
+  ids.forEach((id, i) => { b[id] = r4(clamp(sol ? sol[i] : b0[id], ...limits(b0[id]))); });
   return { b, n: r4(n) };
 }
+
+// live-only signals are held at their standard weight until enough live forecasts have scored
+export function holdFor(pool) { const live = pool.filter((e) => e.live).length; return live >= LIVE_SIG_MIN ? [] : LIVE_ONLY; }
 
 // predicted move in volatility units; the learned one is capped so the lean never runs away
 export function predict(b, x, h) {
@@ -90,7 +99,7 @@ export function walkForward(entries, b0, h, minPool = 20) {
   for (const e of entries) {
     const pool = entries.filter((p) => p.kt <= e.k);
     if (pool.length < minPool) continue;
-    const { b } = fit(pool, e.k, b0);
+    const { b } = fit(pool, e.k, b0, holdFor(pool));
     rows.push({ ...e, yl: predict(b, e.x, h) });
   }
   return rows;
