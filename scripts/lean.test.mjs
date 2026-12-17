@@ -74,4 +74,7 @@ test('decide: waits for live evidence, then keeps its answer unless the evidence
   const inUse = { use: true, since: '2026-12-01' };
   assert.equal(L.decide(good, { n: 30, gain: -0.005, std: {}, learn: {} }, inUse).use, true);
   assert.equal(L.decide(good, { n: 30, gain: -0.05, std: {}, learn: {} }, inUse).why, 'live-worse');
+  const liveDirWorse = { n: 30, gain: 0.02, std: { dir: 62 }, learn: { dir: 36 } };
+  assert.equal(L.decide(good, liveDirWorse).use, false, 'smaller miss but worse live direction is refused');
+  assert.equal(L.decide(good, liveDirWorse, inUse).use, false, 'and steps back when in use');
 });

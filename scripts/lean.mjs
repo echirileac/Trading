@@ -110,9 +110,9 @@ export function decide(wf, live, prev, liveMin = LIVE_MIN) {
   const dirOk = (c) => c.learn.dir == null || c.std.dir == null || c.learn.dir >= c.std.dir - 1;
   const wfOk = wf.n >= 40 && wf.gain != null && wf.gain >= WF_MIN_GAIN && dirOk(wf);
   const liveReady = live.n >= liveMin;
-  const liveOk = liveReady && live.gain != null && live.gain >= 0;
+  const liveOk = liveReady && live.gain != null && live.gain >= 0 && dirOk(live); // never trade direction calls for a smaller miss
   if (prev?.use) {
-    const worse = (wf.gain != null && wf.gain < 0) || (liveReady && live.gain != null && live.gain < -0.01);
+    const worse = (wf.gain != null && wf.gain < 0) || (liveReady && ((live.gain != null && live.gain < -0.01) || !dirOk(live)));
     return worse ? { use: false, why: wf.gain < 0 ? 'replay-worse' : 'live-worse' } : { use: true, since: prev.since, why: 'better' };
   }
   if (!wfOk) return { use: false, why: wf.n < 40 ? 'little-history' : 'replay-not-better' };
