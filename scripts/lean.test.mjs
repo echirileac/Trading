@@ -25,15 +25,25 @@ test('a signal never seen keeps its standard coefficient', () => {
   assert.equal(b.news, B0.news);
 });
 
-test('a signal that keeps pointing the wrong way loses its weight or turns around', () => {
+test('a signal that keeps pointing the wrong way fades to 0 but never turns around', () => {
   const { b } = L.fit(rows(1500, { trend: 0.05, momentum: -0.15, rsi: 0.05 }, 2), 1500, B0);
-  assert.ok(b.momentum < 0, String(b.momentum));
+  assert.equal(b.momentum, 0);
   assert.ok(Math.abs(b.trend - 0.05) < 0.04, String(b.trend));
 });
 
 test('coefficients stay inside the limits', () => {
   const { b } = L.fit(rows(3000, { trend: 3 }, 3), 3000, B0);
-  assert.equal(b.trend, 2 * B0.news);
+  assert.equal(b.trend, 2 * B0.trend);
+});
+
+test('news and weather keep the standard weight until enough live forecasts have scored', () => {
+  const live = (n, seed) => rows(n, {}, seed).map((e, i) => ({ ...e, live: true, x: { ...e.x, news: i % 2 ? 1 : -1 }, y: e.y - 2 * (i % 2 ? 1 : -1) }));
+  const few = live(30, 8);
+  assert.deepEqual(L.holdFor(few), L.LIVE_ONLY);
+  assert.equal(L.fit(few, 30, B0, L.holdFor(few)).b.news, B0.news);
+  const many = live(L.LIVE_SIG_MIN + 40, 9);
+  assert.deepEqual(L.holdFor(many), []);
+  assert.equal(L.fit(many, many.length, B0, L.holdFor(many)).b.news, 0, 'wrong-way news fades to 0, not below');
 });
 
 test('the learned centre is capped', () => {
