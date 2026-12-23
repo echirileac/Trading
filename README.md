@@ -1,9 +1,11 @@
 # Market watch
 
-Publishes the market watch site at https://echirileac.github.io/market-watch/ (GitHub Pages).
+Runs the refreshes of the Edison Growth market watch and hosts the site (GitHub Pages). The code is private: the workflows here fetch it with a read-only key. While the site is password-locked, its data files are published encrypted.
 
-This repository only runs the scheduled refreshes and hosts the site. The code is kept in a private repository and read by the workflows with the `CODE_TOKEN` secret. While the site is password-locked, its data files are published encrypted.
+- `watchlist.json`: the markets shown on the site. It is changed from the site, which opens an issue here; the **Watchlist change** workflow applies it. Only the repository owner's requests count.
+- **Update NATGAS forecast** builds and publishes the site every 5 minutes, always from the newest code. **Refresh ticker** starts it, and **News watcher** checks the news every minute.
+- **Settings > Secrets and variables > Actions** holds the API keys, the notification key, the site password and `CODE_KEY` (the private half of a read-only deploy key on the code repository).
+- The logs here are public, so `bin/quiet.sh` shows only which markets were built, plus warnings and errors.
+- The `site-data` branch holds the newest data files. The page and the next build read them.
 
-- `watchlist.json`: the markets shown on the site. Changed from the site (it opens an issue here, which the **Watchlist change** workflow applies; only the repository owner's requests count).
-- **Settings → Secrets and variables → Actions** holds the API keys, the Telegram bot, the site password and `CODE_TOKEN`.
-- `CODE_TOKEN` is a fine-grained token with *Contents: Read-only* on the code repository. If refreshes fail with "Code token", create a new one and replace the secret.
+The jobs are live only while this repository is called `Trading`. Under any other name it is a test copy: no schedule, no notifications and no Cloudflare uploads. **Update NATGAS forecast** can then still be started by hand.

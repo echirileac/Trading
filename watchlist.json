@@ -1,0 +1,64 @@
+{
+  "note": "Markets shown on the site. NATGAS is built in. Add or remove others from the site's search (it opens a GitHub issue) or by editing this file. Free Twelve Data plan: up to 8 markets. alertsOff lists markets whose notifications are switched off (the switch on each market's page); push.devices are the devices that get them (sealed, turned on from the Alerts page).",
+  "alertsOff": [
+    "NVDA-NASDAQ",
+    "TTWO-NASDAQ"
+  ],
+  "markets": [
+    {
+      "id": "TTWO-NASDAQ",
+      "symbol": "TTWO",
+      "name": "Take-Two Interactive Software, Inc.",
+      "category": "equity",
+      "exchange": "NASDAQ",
+      "type": "Common Stock",
+      "provider": "twelvedata",
+      "newsQuery": "Take-Two",
+      "keywords": [
+        "Take-Two",
+        "TTWO",
+        "Rockstar Games",
+        "Grand Theft Auto",
+        "GTA 6",
+        "GTA VI",
+        "2K Games",
+        "Zynga"
+      ],
+      "extraQueries": [
+        "GTA 6 Rockstar",
+        "Take-Two shares"
+      ],
+      "newsContext": "Take-Two owns Rockstar Games (Grand Theft Auto, GTA 6), 2K and Zynga; news about these games and studios counts as news about Take-Two."
+    },
+    {
+      "id": "NVDA-NASDAQ",
+      "symbol": "NVDA",
+      "name": "NVIDIA Corporation",
+      "category": "equity",
+      "exchange": "NASDAQ",
+      "type": "Common Stock",
+      "provider": "twelvedata",
+      "newsQuery": "NVIDIA stock",
+      "keywords": [
+        "NVIDIA",
+        "NVDA"
+      ]
+    }
+  ],
+  "push": {
+    "devices": [
+      {
+        "id": "37a12f9fea493b48",
+        "name": "iPhone",
+        "at": "2026-12-22T12:48:53.077Z",
+        "s": "BAJcaJCs3M2xktTnUPK2P7TShEC5PGWPmAOC5OCTn2__C2mxOOMocU3cqpBNZfuJMtk7dBdrreZSQ39yiL00WCo.sdvH9SLOSE4W3pNJ.yEcW6NaptVQo2q8aZgZOj7sdVLPuM-ahLg0kpiVNbNd-JYupTRt4EsigmV4alo1i4Snd67yd8Hlns42UAAn_LrvZ7RhCMirrNOfsJbeKhnTI3mPDBShwk04SS20bFprvE5qr8_slp66lDpErYTACAObP2qbVHIdeoVPEJu6h8r9Z8n2c8xgLB2EZo8qxrMjDbRiP7tq8Gl3wXsZPfSRFJ4q36aTehDxj7w816XralJPvDMnWRpmLBHyVkg3Yq0bY0wbDjT3_1VBOEA0ICFZNv5VJjBeBkne0QK-6D8Tq0hhxlbJ2TV837UtO9YZEQLqwUCZL4LF6rEk7P4KF6tzVBFFFzmI3h15C2ajDmEpMOf6veXQ1encOSao9JiamThKoKVzgHOzh_frQkY2_AaPznuhxIH26o_X8nVGko15T3u5JTq2xsgQIcLXzLuccpz3RbCicwv8VihVtgL2_0CwLTwubr7Lgaz2vBe78Lxlt0U08DG82KjdQu4_eQSB0PkZW_7AZX3_N_A"
+      },
+      {
+        "id": "3f0eb59610ae6590",
+        "name": "iPad",
+        "at": "2026-12-23T08:40:41.629Z",
+        "s": "BOiq83sDfS_myQ2YHl4vuGLWqUB_-iwE9G71NN2q_qRSSDyW49yszo_jmic9WRzCBOMiO8e9LBkW-lIGz4jmqE0.bRC9ptOSFFQguxb4.ltmDr-DLnZUmJVE1vg951vyvg29286jiNbHO-U7Bjd94yonPUwqnv5wJYSgh0ddU61TllvoDEWI7z-L4HITkhdTf8sBZRxxhkMTEDc2y81I29j6mV5VH_9DeJWLwVowl7KkIjW9JWczJ3IU9tS1dGXOxqNkFDU9mpfJFvPE8sicX13TN7LyvlnVD0f9YmYzk97gk1AOtdQIZrfR01aqdNgfl2umnzoOcpgQdlHPAs56olA7x6QKqbYvkaIQrluOAhK1OeX5YQ5iiZ2h7bTB0RtCsbQwKm4zF-Wqt6KgwQgSukvuzZihRRpdQB-MPz7Q9K8mtU6tdibwQqDmyWkCtloZFq1P5OBCvc8i-R2ttTABFxtAPYPT8aRSO3p3BacLwo0f3QRrBtnij5u1fbJ1ySd19bDaCXskmmTAzViEYeJy7VSgef0gDrsz4AkrtyxGJBKq_vUuSFsOTPkWBKLIhyAH7a2aXuhopFI0QPm2H9n2cpHloemcz7nh4px3eLoJEDfaKkxY3WA"
+      }
+    ]
+  }
+}

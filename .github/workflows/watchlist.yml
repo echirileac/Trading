@@ -1,0 +1,70 @@
+# This repository is the public half of the app: it runs the jobs and hosts the site. The code is private and is
+# fetched with a read-only deploy key (secret CODE_KEY). While this repository is not called "Trading" it is a test
+# copy: no schedule, no notifications, no Cloudflare uploads.
+name: Watchlist change
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: watchlist
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    if: startsWith(github.event.issue.title, 'watchlist:')
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - name: Only the repository owner can change the watchlist
+        if: github.event.issue.user.login != github.repository_owner
+        run: |
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --comment "Only the repository owner can change this watchlist."
+          exit 1
+      - uses: actions/checkout@v6
+      - name: Get the code
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ github.repository == 'echirileac/Trading' && 'echirileac/trading-code' || 'echirileac/Trading' }}
+          ref: main
+          ssh-key: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+          path: code
+      - name: Use this repository's watchlist
+        run: cp watchlist.json code/watchlist.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - id: apply
+        name: Update watchlist.json
+        # its message goes into the reply on the request
+        run: |
+          (cd code && node scripts/watchlist.mjs) && cp code/watchlist.json watchlist.json
+        env:
+          ISSUE_TITLE: ${{ github.event.issue.title }}
+          TWELVE_DATA_KEY: ${{ secrets.TWELVE_DATA_KEY }}   # lets the script refuse listings the free plan cannot serve
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          PUSH_PRIVATE_KEY: ${{ github.repository == 'echirileac/Trading' && secrets.PUSH_PRIVATE_KEY || '' }}   # a device just turned on gets a welcome notification
+      - name: Commit, rebuild the site, close the issue
+        env:
+          MESSAGE: ${{ steps.apply.outputs.message }}
+          CHANGED: ${{ steps.apply.outputs.changed }}
+        run: |
+          if [ "$CHANGED" = "true" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add watchlist.json
+            git commit -m "Watchlist: $(echo "$MESSAGE" | head -c 120)"
+            git push
+            gh workflow run update.yml --repo "$GITHUB_REPOSITORY" --ref main
+          fi
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY" --comment "$MESSAGE"

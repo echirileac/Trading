@@ -1,0 +1,193 @@
+# This repository is the public half of the app: it runs the jobs and hosts the site. The code is private and is
+# fetched with a read-only deploy key (secret CODE_KEY). While this repository is not called "Trading" it is a test
+# copy: no schedule, no notifications, no Cloudflare uploads.
+name: Update NATGAS forecast
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"   # backup only: the ticker starts the regular updates; this also restarts the ticker if it stopped
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write   # pushes the data files to the site-data branch (see "Publish the data")
+  pages: write
+  id-token: write
+  actions: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build-and-deploy:
+    if: github.repository == 'echirileac/Trading' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Get the code
+        uses: actions/checkout@v6
+        with:
+          repository: ${{ github.repository == 'echirileac/Trading' && 'echirileac/trading-code' || 'echirileac/Trading' }}
+          ref: main
+          ssh-key: ${{ secrets.CODE_KEY }}
+          persist-credentials: false
+          path: code
+      - name: Use this repository's watchlist
+        run: cp watchlist.json code/watchlist.json
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Restore the news watcher's memory
+        # newswatch.yml checks the news every minute and saves what it found and judged; reusing it here means each
+        # headline is judged by the AI once, and its news alerts are listed on the page without being sent twice
+        uses: actions/cache/restore@v5
+        continue-on-error: true
+        with:
+          path: code/.newswatch
+          key: newswatch-${{ github.run_id }}-read
+          restore-keys: newswatch-
+      - name: Restore the previous build's data
+        # The site-data branch always holds the newest build's data files. GitHub Pages can serve a build 15-40 minutes
+        # late (13-14 Dec 2026), and a build that starts from such an old copy drops the price samples and log entries of
+        # the builds in between, so the build reads this copy first (PREV_LOCAL) and the live site only as a fallback.
+        continue-on-error: true
+        run: |
+          if git fetch -q --depth 1 origin site-data && git archive FETCH_HEAD | tar -x -C code/site/data; then
+            echo "PREV_LOCAL=1" >> "$GITHUB_ENV"
+            echo "Restored $(git ls-tree -r --name-only FETCH_HEAD | wc -l) files from site-data"
+          else
+            echo "::warning title=No site-data yet::reading the previous build from the live site instead"
+          fi
+      - name: Fetch prices + news, build forecast
+        working-directory: code
+        run: ../bin/quiet.sh node scripts/update.mjs
+        env:
+          NEWS_EVERY_MIN: "5"   # news on every build (the 1-minute news watcher sends important news as notifications in between)
+          TWELVE_DATA_KEY: ${{ secrets.TWELVE_DATA_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}   # free AI analyst key (console.groq.com)
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}  # free key (aistudio.google.com): judges headlines first, Groq is the fallback
+          GEMINI_MODELS: ${{ vars.GEMINI_MODELS }}       # optional, default gemini-3.5-flash-lite,gemini-3.1-flash-lite
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}  # optional paid upgrade
+          AI_PROVIDERS: ${{ vars.AI_PROVIDERS }}      # optional order, default anthropic,groq (a provider without a key is skipped)
+          GROQ_MODELS: ${{ vars.GROQ_MODELS }}        # optional, default openai/gpt-oss-120b,openai/gpt-oss-20b,qwen/qwen3.8-27b
+          AI_MODEL: ${{ vars.AI_MODEL }}          # optional repo variable, default claude-sonnet-5-5
+          AI_EVERY_MIN: ${{ vars.AI_EVERY_MIN }}  # optional, default 60
+          NEWS_AI_MODELS: ${{ vars.NEWS_AI_MODELS }}          # optional Groq fallback list for headlines, default openai/gpt-oss-20b,openai/gpt-oss-120b,qwen/qwen3.8-27b
+          NEWS_AI_CATEGORIES: ${{ vars.NEWS_AI_CATEGORIES }}  # optional, default equity,etf,energy (add metal,index,fx,crypto to extend)
+          PUSH_PRIVATE_KEY: ${{ github.repository == 'echirileac/Trading' && secrets.PUSH_PRIVATE_KEY || '' }}      # native notifications (Alerts page -> Notifications makes the key)
+          TELEGRAM_BOT_TOKEN: ${{ github.repository == 'echirileac/Trading' && secrets.TELEGRAM_BOT_TOKEN || '' }}  # being phased out: alerts to Telegram while set
+          TELEGRAM_CHAT_ID: ${{ github.repository == 'echirileac/Trading' && secrets.TELEGRAM_CHAT_ID || '' }}      # optional: your chat with the bot
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}            # optional: the page asks for this password; data is published encrypted
+          SITE_PASSWORD_OLD: ${{ secrets.SITE_PASSWORD_OLD }}    # only while changing or removing the password: the previous one
+          ALERT_TYPES: ${{ vars.ALERT_TYPES }}                   # optional, default move,step,level,flip,analyst,event,news,weather
+          ALERT_MARKETS: ${{ vars.ALERT_MARKETS }}               # optional, e.g. NATGAS,BRENT (default all)
+          ALERT_QUIET_HOURS: ${{ vars.ALERT_QUIET_HOURS }}       # optional, e.g. 23-7: sent without sound (Bucharest time)
+          ALERT_EVENT_LEAD_MIN: ${{ vars.ALERT_EVENT_LEAD_MIN }} # optional, default 60
+          ALERT_TZ: ${{ vars.ALERT_TZ }}                         # optional, default Europe/Bucharest
+          ALERT_STEP_PCT: ${{ vars.ALERT_STEP_PCT }}             # optional, default 0.5 (% move between price alerts; 0 = off)
+          ALERT_STEP_MARKETS: ${{ vars.ALERT_STEP_MARKETS }}     # optional, e.g. NATGAS,BRENT (default all)
+          ALERT_WX_HDD: ${{ vars.ALERT_WX_HDD }}                 # optional, default 10: heating degree days the gas weather outlook must shift before an alert (0 = off)
+          MTF_WEIGHT: ${{ vars.MTF_WEIGHT }}                     # optional, default 0.15: share of the lean given to the timeframe reading (0 = shown, not counted; max 0.5)
+          WEATHER_WEIGHT: ${{ vars.WEATHER_WEIGHT }}             # optional, default 0.2: natural gas only, share of the lean given to the weather outlook (0 = shown, not counted; max 0.5)
+          STORAGE_WEIGHT: ${{ vars.STORAGE_WEIGHT }}             # optional, default 0: natural gas only, share of the lean given to the EIA storage reading (0 = shown, not counted; max 0.3)
+          CFTC_WEIGHT: ${{ vars.CFTC_WEIGHT }}                   # optional, default 0: natural gas only, share of the lean given to fund positioning (CFTC), read against the crowd (0 = shown, not counted; max 0.3)
+          # SITE_URL: "https://your-custom-domain.example/"   # only if you use a custom domain
+      - name: Publish the data to the site-data branch
+        # The page reads the data from here (raw.githubusercontent.com, at most ~5 minutes behind) as well as from GitHub
+        # Pages, and shows whichever is newer. One commit, replaced on every build, so the branch never grows.
+        id: mirror
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          d=$(mktemp -d); cp -r code/site/data/. "$d"; cd "$d"
+          git init -q -b site-data && git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Data $(date -u +%FT%TZ)"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" site-data
+      - name: Publish the data to Cloudflare R2
+        # Optional (cloudflare/README.md): with the repository variable R2_URL (the Worker's address) and the secret
+        # R2_TOKEN set, each build also uploads its data files to R2, where the page reads them within seconds. The page's
+        # <meta name="eg-data"> gets the address so the app knows where to look. A failed upload only warns.
+        id: r2
+        if: github.repository == 'echirileac/Trading' && vars.R2_URL != ''
+        working-directory: code
+        continue-on-error: true
+        env:
+          R2_URL: ${{ vars.R2_URL }}
+          R2_TOKEN: ${{ secrets.R2_TOKEN }}
+        run: |
+          node -e "const fs=require('fs'),u=process.env.R2_URL.trim();if(!/^https:\/\/[A-Za-z0-9.-]+(\/[A-Za-z0-9._~\/-]*)?$/.test(u))throw new Error('R2_URL must be a plain https address');const f='site/index.html';fs.writeFileSync(f,fs.readFileSync(f,'utf8').replace('<meta name=\"eg-data\" content=\"\">','<meta name=\"eg-data\" content=\"'+u+'\">'))"
+          node scripts/r2push.mjs site/data
+      - uses: actions/configure-pages@v6
+      # 15 Nov 2026: two deploys in a row failed with "No artifacts named github-pages were found",
+      # even though the upload step had just finished: GitHub's artifact list lagged behind the upload.
+      # Re-running the failed run then failed with "Multiple artifacts named github-pages", because the
+      # re-run uploaded a second copy next to the first. So: the artifact name includes the attempt
+      # number (a re-run never sees two), and if the deploy can't find it, wait and try once more.
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: code/site
+          name: github-pages-${{ github.run_attempt }}
+      - id: deployment
+        uses: actions/deploy-pages@v5
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - name: Wait before trying the deploy again
+        if: steps.deployment.outcome == 'failure'
+        run: |
+          echo "::warning title=Deploy retried::The first deploy attempt failed (often GitHub's artifact list lagging behind the upload). Trying once more in 30 seconds."
+          sleep 30
+      - id: deployment_retry
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v5
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - name: Check the live site really shows this build
+        # GitHub can report "Reported success!" for a deploy while the live site keeps serving an older
+        # one (12 Nov 2026: frozen for an hour). Read the live data file and fail loudly if it is older
+        # than what this run just built, so the problem shows up as a red run instead of silently.
+        # With the password lock on, index.json is encrypted and carries its build time as `at`.
+        if: steps.deployment.outcome == 'success' || steps.deployment_retry.outcome == 'success'
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url || steps.deployment_retry.outputs.page_url }}
+          MIRROR_OK: ${{ steps.mirror.outcome == 'success' || steps.r2.outcome == 'success' }}
+        run: |
+          built=$(node -e "const j=JSON.parse(require('fs').readFileSync('code/site/data/index.json','utf8')); console.log(j.generatedAt||j.at||'')")
+          live=""
+          for i in 1 2 3 4 5 6 7 8; do
+            live=$(curl -fsS --max-time 15 "${PAGE_URL}data/index.json?t=$(date +%s)" 2>/dev/null | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{const j=JSON.parse(s);console.log(j.generatedAt||j.at||'')}catch{console.log('')}})" || true)
+            if [ -n "$live" ] && [[ ! "$live" < "$built" ]]; then echo "Live site is current (built $built, live $live)"; exit 0; fi
+            sleep 10
+          done
+          if [ "$MIRROR_OK" = "true" ]; then
+            # the page reads the site-data branch (and R2, when set up) too, so a slow Pages deploy no longer leaves it on old data
+            echo "::warning title=GitHub Pages is slow::the live site still shows data from ${live:-nothing} (this run built $built); the page reads the site-data branch and R2 meanwhile."
+            exit 0
+          fi
+          echo "::error title=Live site is stale::Deploy reported success, but the live site still shows data from ${live:-nothing} (this run built $built), and the site-data branch was not updated either."
+          exit 1
+      - name: Make sure the ticker and the news watcher are running
+        # Checked every 10 minutes (and on scheduled/push runs) to stay well inside GitHub's
+        # 1,000 API requests an hour for the built-in token.
+        if: always() && github.repository == 'echirileac/Trading'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ $(( 10#$(date -u +%M) % 10 )) -ne 0 ]; then exit 0; fi
+          active=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ticker.yml --limit 5 --json status --jq '[.[] | select(.status != "completed")] | length' || echo 1)
+          if [ "$active" = "0" ]; then
+            gh workflow run ticker.yml --repo "$GITHUB_REPOSITORY" --ref main && echo "Ticker restarted"
+          fi
+          if [ "${{ vars.NEWSWATCH }}" != "off" ]; then
+            watching=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow newswatch.yml --limit 5 --json status --jq '[.[] | select(.status != "completed")] | length' || echo 1)
+            if [ "$watching" = "0" ]; then
+              gh workflow run newswatch.yml --repo "$GITHUB_REPOSITORY" --ref main && echo "News watcher restarted"
+            fi
+          fi
