@@ -1,6 +1,6 @@
 # Market watch
 
-Runs the refreshes of the Edison Growth market watch and hosts the site (GitHub Pages). The code is private: the workflows here fetch it with a read-only key. While the site is password-locked, its data files are published encrypted.
+Runs the refreshes of the Edison Trade market watch and hosts the site (GitHub Pages). The code is private: the workflows here fetch it with a read-only key. While the site is password-locked, its data files are published encrypted.
 
 - `watchlist.json`: the markets shown on the site. It is changed from the site, which opens an issue here; the **Watchlist change** workflow applies it. Only the repository owner's requests count.
 - **Update NATGAS forecast** builds and publishes the site every 5 minutes, always from the newest code. **Refresh ticker** starts it, and **News watcher** checks the news every minute.
