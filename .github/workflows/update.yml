@@ -68,6 +68,7 @@ jobs:
         working-directory: code
         run: ../bin/quiet.sh node scripts/update.mjs
         env:
+          R2_URL: ${{ github.repository == 'echirileac/Trading' && vars.R2_URL || '' }}   # where the synced trades are read from (encrypted), for the trade alerts
           NEWS_EVERY_MIN: "5"   # news on every build (the 1-minute news watcher sends important news as notifications in between)
           TWELVE_DATA_KEY: ${{ secrets.TWELVE_DATA_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}   # free AI analyst key (console.groq.com)
