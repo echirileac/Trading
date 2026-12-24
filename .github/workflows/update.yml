@@ -81,8 +81,6 @@ jobs:
           NEWS_AI_MODELS: ${{ vars.NEWS_AI_MODELS }}          # optional Groq fallback list for headlines, default openai/gpt-oss-20b,openai/gpt-oss-120b,qwen/qwen3.8-27b
           NEWS_AI_CATEGORIES: ${{ vars.NEWS_AI_CATEGORIES }}  # optional, default equity,etf,energy (add metal,index,fx,crypto to extend)
           PUSH_PRIVATE_KEY: ${{ github.repository == 'echirileac/Trading' && secrets.PUSH_PRIVATE_KEY || '' }}      # native notifications (Alerts page -> Notifications makes the key)
-          TELEGRAM_BOT_TOKEN: ${{ github.repository == 'echirileac/Trading' && secrets.TELEGRAM_BOT_TOKEN || '' }}  # being phased out: alerts to Telegram while set
-          TELEGRAM_CHAT_ID: ${{ github.repository == 'echirileac/Trading' && secrets.TELEGRAM_CHAT_ID || '' }}      # optional: your chat with the bot
           SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}            # optional: the page asks for this password; data is published encrypted
           SITE_PASSWORD_OLD: ${{ secrets.SITE_PASSWORD_OLD }}    # only while changing or removing the password: the previous one
           ALERT_TYPES: ${{ vars.ALERT_TYPES }}                   # optional, default move,step,level,flip,analyst,event,news,weather

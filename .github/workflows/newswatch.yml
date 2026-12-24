@@ -3,7 +3,7 @@
 # copy: no schedule, no notifications, no Cloudflare uploads.
 name: News watcher
 
-# Checks the news every minute and sends market-moving headlines to Telegram straight away.
+# Checks the news every minute and sends market-moving headlines as notifications straight away.
 # The site itself still rebuilds every 5 minutes (update.yml): a 1-minute deploy cadence froze
 # GitHub Pages on 12 Nov 2026, so this job never deploys. It runs `node scripts/update.mjs --watch 5`
 # eleven times in a row (about 55 minutes) and saves its memory (.newswatch/state.json: headlines
@@ -41,8 +41,6 @@ jobs:
       GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}              # fallback when Google's free limit is used up
       NEWS_AI_MODELS: ${{ vars.NEWS_AI_MODELS }}
       PUSH_PRIVATE_KEY: ${{ github.repository == 'echirileac/Trading' && secrets.PUSH_PRIVATE_KEY || '' }}
-      TELEGRAM_BOT_TOKEN: ${{ github.repository == 'echirileac/Trading' && secrets.TELEGRAM_BOT_TOKEN || '' }}
-      TELEGRAM_CHAT_ID: ${{ github.repository == 'echirileac/Trading' && secrets.TELEGRAM_CHAT_ID || '' }}
       ALERT_TYPES: ${{ vars.ALERT_TYPES }}
       ALERT_MARKETS: ${{ vars.ALERT_MARKETS }}
       ALERT_QUIET_HOURS: ${{ vars.ALERT_QUIET_HOURS }}
