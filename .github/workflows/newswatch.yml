@@ -45,6 +45,9 @@ jobs:
       ALERT_MARKETS: ${{ vars.ALERT_MARKETS }}
       ALERT_QUIET_HOURS: ${{ vars.ALERT_QUIET_HOURS }}
       ALERT_TZ: ${{ vars.ALERT_TZ }}
+      # the markets and notification switches changed in the app (encrypted on Cloudflare), same as in update.yml
+      R2_URL: ${{ github.repository == 'echirileac/Trading' && vars.R2_URL || '' }}
+      SITE_PASSWORD: ${{ github.repository == 'echirileac/Trading' && secrets.SITE_PASSWORD || '' }}
     steps:
       - uses: actions/checkout@v6
       - name: Get the code
